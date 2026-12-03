@@ -409,6 +409,10 @@ export const ILP_CSS = [
   '.ilp-toast-dot{width:7px;height:7px;border-radius:999px;background:var(--ilp-ok);flex:none}',
   '.ilp-toast-text{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   '.ilp-toast button{flex:none;white-space:nowrap;color:var(--ilp-run);font-weight:600}',
+  '.ilp-colophon{margin-top:24px;padding-top:14px;border-top:1px solid var(--ilp-line);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;font-size:12px;color:var(--ilp-ink3)}',
+  '.ilp-colophon-links{display:flex;flex-wrap:wrap;align-items:center;gap:12px}',
+  '.ilp-colophon a{color:inherit;text-decoration:underline;text-decoration-color:var(--ilp-line2);text-underline-offset:3px}',
+  '.ilp-colophon a:hover{color:var(--ilp-ink)}',
 
   // Container Queries MUST come AFTER base grid declarations (equal cascade specificity!)
   '@container ilpwb (max-width:820px){',

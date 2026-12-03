@@ -1748,6 +1748,15 @@ function makeWorkbenchComponent(React, ctx, bridge) {
             onClick: function () { setToast(null) },
           }, '关闭'),
         ) : null,
+
+        h('footer', { className: 'ilp-colophon', 'data-testid': 'ilp-colophon' },
+          h('span', null, '顺带私教 · 开源本地插件 · MIT'),
+          h('nav', { className: 'ilp-colophon-links', 'aria-label': '开源项目链接' },
+            h('a', { href: 'https://github.com/oxmumu3/dsh-incidental-learn', target: '_blank', rel: 'noopener noreferrer' }, 'GitHub 开源页'),
+            h('a', { href: 'https://github.com/oxmumu3/dsh-incidental-learn/releases', target: '_blank', rel: 'noopener noreferrer' }, '更新日志'),
+            h('a', { href: 'https://github.com/oxmumu3/dsh-incidental-learn/issues', target: '_blank', rel: 'noopener noreferrer' }, '问题反馈'),
+          ),
+        ),
       ),
 
       h(EvidenceDialog, {

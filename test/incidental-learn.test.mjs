@@ -562,3 +562,59 @@ test('V5 Plan A 3-layer precision guard: low-quality skip, 8-cap FIFO eviction, 
   assert.equal(undonePromo.undone, true)
   assert.equal(undonePromo.snapshot.triage.some(c => c.title === targetCand.title), true)
 })
+
+test('compiled client.js renders quiet GitHub colophon footer with GitHub, Releases, and Issues links', async () => {
+  const vm = await import('node:vm')
+  const code = fs.readFileSync(path.join(ROOT, 'client.js'), 'utf8')
+  let loaded = null
+  const React = {
+    Fragment: 'Fragment',
+    createElement: (type, props, ...children) => ({
+      type,
+      props: props ?? {},
+      children: children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false && c !== true),
+    }),
+    useState: init => [typeof init === 'function' ? init() : init, () => {}],
+    useEffect: () => {},
+    useRef: init => ({ current: init }),
+    useMemo: fn => fn(),
+    useCallback: fn => fn,
+  }
+  vm.runInNewContext(code, {
+    window: { __ModuleLoader__: { load: entry => { loaded = entry } } },
+    document: { createElement: () => ({ dataset: {}, textContent: '', remove() {} }), head: { appendChild() {} }, getElementById: () => null },
+    AbortController, AbortSignal, setTimeout, clearTimeout, URL, console,
+    fetch: async () => ({ ok: true, json: async () => ({ workbench: { stats: {}, skills: [], triage: [] } }) }),
+  })
+  const mod = loaded.factory(name => (name === 'react' ? React : {}))
+  const regs = []
+  mod.apply({
+    layout: { selectPanel() {} },
+    effect: fn => fn(),
+    slots: { inject: (_n, fn) => fn(), register: (opts, Comp) => { regs.push({ opts, Comp }); return () => {} }, entriesOfSlot: () => [], subscribe: () => () => {} },
+    workspaces: { list: { getSnapshot: () => ({ items: [] }), subscribe: () => () => {} } },
+  })
+  const Main = regs.find(r => r.opts.name === 'incidental-learn').Comp
+  const expand = n => {
+    if (!n || typeof n !== 'object') return n
+    if (Array.isArray(n)) return n.map(expand)
+    if (typeof n.type === 'function') return expand(n.type({ ...(n.props || {}), children: n.children }))
+    return { ...n, children: (n.children || []).map(expand) }
+  }
+  const findAll = (n, p, acc = []) => {
+    if (!n || typeof n !== 'object') return acc
+    if (Array.isArray(n)) { n.forEach(x => findAll(x, p, acc)); return acc }
+    if (p(n)) acc.push(n)
+    ;(n.children || []).forEach(c => findAll(c, p, acc))
+    return acc
+  }
+  const tree = expand(React.createElement(Main, {}))
+  const footer = findAll(tree, n => n.type === 'footer' && n.props?.['data-testid'] === 'ilp-colophon')[0]
+  assert.ok(footer)
+  const links = findAll(footer, n => n.type === 'a')
+  assert.deepEqual(links.map(a => [a.props.href, a.props.target, a.props.rel]), [
+    ['https://github.com/oxmumu3/dsh-incidental-learn', '_blank', 'noopener noreferrer'],
+    ['https://github.com/oxmumu3/dsh-incidental-learn/releases', '_blank', 'noopener noreferrer'],
+    ['https://github.com/oxmumu3/dsh-incidental-learn/issues', '_blank', 'noopener noreferrer'],
+  ])
+})

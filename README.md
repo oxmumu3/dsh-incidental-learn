@@ -1,7 +1,13 @@
 # 顺带私教 (@oxmumu3/dsh-incidental-learn)
 
-> 作者：`牛村木木山 <157776623+oxmumu3@users.noreply.github.com>`  
-> 适用宿主：`DeepSeek Harness 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.5`
+[![npm version](https://img.shields.io/npm/v/@oxmumu3/dsh-incidental-learn?color=2563eb&label=npm)](https://www.npmjs.com/package/@oxmumu3/dsh-incidental-learn)
+[![npm downloads](https://img.shields.io/npm/dm/@oxmumu3/dsh-incidental-learn?color=059669&label=downloads)](https://www.npmjs.com/package/@oxmumu3/dsh-incidental-learn)
+[![GitHub stars](https://img.shields.io/github/stars/oxmumu3/dsh-incidental-learn?style=flat&color=f59e0b)](https://github.com/oxmumu3/dsh-incidental-learn/stargazers)
+[![License: MIT](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
+![DSH 0.2.2+](https://img.shields.io/badge/DeepSeek_Harness-0.2.2%2B-1e293b)
+
+> 作者：[牛村木木山](https://github.com/oxmumu3) · [更新日志 / Releases](https://github.com/oxmumu3/dsh-incidental-learn/releases) · [问题反馈 / Issues](https://github.com/oxmumu3/dsh-incidental-learn/issues)  
+> 适用宿主：`DeepSeek Harness 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.5`（含 `0.2.3-alpha.*`）
 
 平时照常跟 Agent 协作干活，顺带私教仅在真正遇到反直觉踩坑或跨项目架构、设计取舍的回合末尾，附上一条默认折起的小学习卡；新抓到的经验直接落进唯一 **「一本手账」** 最顶部（平时 1-3 条直接铺开少点一次、第 4 条起自动折叠旧未看并设 8 条封顶防刷屏），点击行内「10 秒快测」做一道盲选题即可原地升级到 `2/4 讲过一轮` 零搬运；随时也能通过顶部输入框一键开启 1 对 1 专心闯关或从工具栏连抽 3 条串学。
 
@@ -98,7 +104,32 @@ npm run pack:release # 生成可重现 .tgz 与 .sha256
 ### 5. 离线打包测试（仅限开发者维护脚本）
 
 ```bash
-dsh plugin --profile desktop add ./oxmumu3-dsh-incidental-learn-0.2.0.tgz
+dsh plugin --profile desktop add ./oxmumu3-dsh-incidental-learn-0.2.1.tgz
 ```
 
 </details>
+
+---
+
+## 反馈、更新与同系列开源工具
+
+- **觉得顺手欢迎点个 Star**：[oxmumu3/dsh-incidental-learn](https://github.com/oxmumu3/dsh-incidental-learn)
+- **发布记录 / 更新日志**：[GitHub Releases](https://github.com/oxmumu3/dsh-incidental-learn/releases)
+- **Bug 反馈与功能建议**：[GitHub Issues](https://github.com/oxmumu3/dsh-incidental-learn/issues)
+
+<details>
+<summary>牛村木木山 DSH 插件生态一览（@oxmumu3）</summary>
+
+| 项目 | 定位 | 仓库 |
+| --- | --- | --- |
+| **发现好插件** (`@oxmumu3/dsh-plugin-finder`) | 需求倒推检索、方案拼装与创造模式补齐 | [dsh-plugin-finder](https://github.com/oxmumu3/dsh-plugin-finder) |
+| **DSH Dot** (`@oxmumu3/dsh-project-companion`) | 电脑与手机微信/App 随身项目参谋 | [dsh-project-companion](https://github.com/oxmumu3/dsh-project-companion) |
+| **乐乐家庭助手** (`@oxmumu3/dsh-family-assistant`) | 家庭成员隔离微信日常小助手 | [dsh-family-assistant](https://github.com/oxmumu3/dsh-family-assistant) |
+| **AI 分身工作台** (`@oxmumu3/dsh-agent-twin`) | 满血隔离 AI 分身与 `/try` 体验大厅 | [ai-twin-starter](https://github.com/oxmumu3/ai-twin-starter) |
+| **顺带私教** (`@oxmumu3/dsh-incidental-learn`) | 日常协作防刷屏微学习卡与技能手账 | [dsh-incidental-learn](https://github.com/oxmumu3/dsh-incidental-learn) |
+| **Dot 记忆总线** (`@oxmumu3/dot-memory`) | 跨 AI 工具共享明文 Markdown 记忆库 | [dot-memory](https://github.com/oxmumu3/dot-memory) |
+| **Super Agent** (`@oxmumu3/dsh-superagent`) | 智能任务拆单分诊与多 Worktree 派工 | [dsh-superagent](https://github.com/oxmumu3/dsh-superagent) |
+
+</details>
+
+License: [MIT](LICENSE) · Author: [牛村木木山](https://github.com/oxmumu3)
