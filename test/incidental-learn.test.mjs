@@ -574,7 +574,13 @@ test('compiled client.js renders quiet GitHub colophon footer with GitHub, Relea
       props: props ?? {},
       children: children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false && c !== true),
     }),
-    useState: init => [typeof init === 'function' ? init() : init, () => {}],
+    useState: init => {
+      const val = typeof init === 'function' ? init() : init
+      if (val && typeof val === 'object' && Object.hasOwn(val, 'snapshot') && !val.snapshot) {
+        return [{ ...val, loading: false, snapshot: { tracks: [], triage: [], items: [] } }, () => {}]
+      }
+      return [val, () => {}]
+    },
     useEffect: () => {},
     useRef: init => ({ current: init }),
     useMemo: fn => fn(),
@@ -591,10 +597,11 @@ test('compiled client.js renders quiet GitHub colophon footer with GitHub, Relea
   mod.apply({
     layout: { selectPanel() {} },
     effect: fn => fn(),
+    sidebarRightTabs: { register: () => () => {} },
     slots: { inject: (_n, fn) => fn(), register: (opts, Comp) => { regs.push({ opts, Comp }); return () => {} }, entriesOfSlot: () => [], subscribe: () => () => {} },
     workspaces: { list: { getSnapshot: () => ({ items: [] }), subscribe: () => () => {} } },
   })
-  const Main = regs.find(r => r.opts.name === 'incidental-learn').Comp
+  const Main = regs.find(r => r.opts.name === 'main' && r.opts.key === 'incidental-learn').Comp
   const expand = n => {
     if (!n || typeof n !== 'object') return n
     if (Array.isArray(n)) return n.map(expand)
