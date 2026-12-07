@@ -272,7 +272,7 @@ const llmServer = http.createServer(async (req, res) => {
   let sentLen = firstCut
   sendSseEvent(res, 'content_block_delta', {
     index: 0,
-    delta: { type: 'text_delta', text: `已经把宿主路由鉴权与状态存储落好。\n\n\`\`\`shield\n${shieldJson.slice(0, sentLen)}` },
+    delta: { type: 'text_delta', text: `已核对：滚动区用 flex:1 与 min-height:0，不再用绝对定位。\n\n\`\`\`shield\n${shieldJson.slice(0, sentLen)}` },
   })
   const sliceSize = Math.max(1, Math.ceil((half - firstCut) / 3))
   for (let i = 0; i < 3 && sentLen < half && !shieldHoldReleased; i++) {
