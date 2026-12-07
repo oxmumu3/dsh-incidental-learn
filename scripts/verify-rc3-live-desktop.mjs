@@ -24,9 +24,10 @@ import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const PKG = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-const TARBALL = process.env.ILP_TARBALL || `/Users/example/Library/Mobile Documents/com~apple~CloudDocs/Agent/output/incidental-learn-v020-2026-11-19/dist/oxmumu3-dsh-incidental-learn-${PKG.version}.tgz`
-const APP = '/Users/example/dsh-finder-scratch/official-rc3-2026-11-13/apps/DeepSeek Harness.app'
-const OUT_DIR = process.env.ILP_OUT_DIR || '/Users/example/Library/Mobile Documents/com~apple~CloudDocs/Agent/output/incidental-learn-v020-2026-11-19/rc3-desktop-live'
+const ROOT_DIR = path.resolve(new URL('..', import.meta.url).pathname)
+const TARBALL = process.env.ILP_TARBALL || path.join(ROOT_DIR, 'dist', `oxmumu3-dsh-incidental-learn-${PKG.version}.tgz`)
+const APP = process.env.ILP_APP_PATH || '/opt/dsh-test-apps/rc3/DeepSeek Harness.app'
+const OUT_DIR = process.env.ILP_OUT_DIR || path.join(os.tmpdir(), `incidental-learn-rc3-live-${PKG.version}`)
 
 const LIVE_PROFILE = path.join(os.homedir(), '.dsh', 'profiles', 'desktop')
 const LIVE_PKG = path.join(LIVE_PROFILE, 'package.json')
@@ -636,46 +637,25 @@ try {
   assert.equal(emptyHeaderCheck.guideBorderTop, '0px', 'empty editorial hero stack must be unboxed')
   assert.equal(emptyHeaderCheck.hasStartChatCta, true, 'welcome page must expose start-chat CTA')
   assert.ok(emptyHeaderCheck.ctaBottom !== null && emptyHeaderCheck.ctaBottom <= 900, `CTA must fit above fold at 900px, got bottom=${emptyHeaderCheck.ctaBottom}`)
-  assert.equal(emptyHeaderCheck.hasWelcomePreview, true, 'welcome page must expose collapsible simulation preview')
-  assert.equal(emptyHeaderCheck.simDetailsOpen, false, 'Tier-3 simulation <details> must start closed by default')
+  assert.equal(emptyHeaderCheck.hasWelcomePreview, false, '0.2.2 empty page removes fake simulator box')
   assert.equal(emptyHeaderCheck.hasVisualGuide, true, 'welcome page must render visual guide')
   assert.equal(emptyHeaderCheck.hasToggleGuideBtnOnEmpty, false, '0/0 empty header must not show redundant toggle guide button')
   assert.equal(emptyHeaderCheck.stepCardsCount, 3, 'welcome page must show 3 step cards')
   assert.equal(emptyHeaderCheck.connectorCount, 2, 'welcome page must show 2 step connectors')
   assert.equal(emptyHeaderCheck.sceneCount, 3, 'welcome page must render 3 UI-miniature scene previews')
-  assert.equal(emptyHeaderCheck.idleBtnPressed, 'true', 'default simulator button must be idle (no button clicked)')
-  assert.equal(emptyHeaderCheck.outcomeMode, 'idle', 'default simulator outcome must show idle')
   assert.ok(emptyHeaderCheck.summaryGapFromH1 !== null && emptyHeaderCheck.summaryGapFromH1 <= 64, `summary must align left beside h1, got gap=${emptyHeaderCheck.summaryGapFromH1}`)
 
-  // Interactive Scene Simulator assertions (before any Emulation device override so mouseWheel later uses untouched compositor)
-  await ui.evaluate(`document.querySelector('[data-testid="ilp-sim-summary"]').click()`)
-  await ui.waitFor('welcome preview details opened', () => ui.evaluate(`document.querySelector('[data-testid="ilp-welcome-preview"]')?.open === true`), 5000)
-  await ui.evaluate(`document.querySelector('[data-testid="ilp-sim-btn-coach"]').click()`)
-  const simCoachState = await ui.waitFor('simulator coach button active', () => ui.evaluate(`(() => {
-    const btn = document.querySelector('[data-testid="ilp-sim-btn-coach"]')
-    const cta = document.querySelector('[data-testid="ilp-start-chat-cta"]')
-    const out = document.querySelector('[data-testid="ilp-sim-outcome"]')
-    if (!btn || btn.getAttribute('aria-pressed') !== 'true' || !out) return null
+  const emptyCommandIslandCheck = await ui.evaluate(`(() => {
+    const wb = document.querySelector('[data-testid="ilp-workbench"]')
     return {
-      pressed: btn.getAttribute('aria-pressed'),
-      mode: out.getAttribute('data-mode'),
-      text: out.textContent || '',
-      btnBg: getComputedStyle(btn).backgroundColor,
-      priBg: cta ? getComputedStyle(cta).backgroundColor : null,
+      hasDirectStudy: Boolean(document.querySelector('[data-testid="ilp-direct-study"]')),
+      chipCount: document.querySelectorAll('[data-testid^="ilp-direct-chip-"]').length,
+      totalSolidCount: wb ? [...wb.querySelectorAll('.ilp-btn.solid')].filter(el => el.offsetHeight > 0).length : 0,
     }
-  })()`), 6000)
-  assert.equal(simCoachState.pressed, 'true')
-  assert.equal(simCoachState.mode, 'coach')
-  assert.ok(simCoachState.text.includes('对话右侧学习栏'), 'coach outcome must explain right sidebar learning panel')
-  assert.notEqual(simCoachState.btnBg, simCoachState.priBg, 'active toolbar button must use soft blue/amber tint, never --ilp-pri black fill')
-  await ui.evaluate(`document.querySelector('[data-testid="ilp-sim-btn-save"]').click()`)
-  await ui.waitFor('sim save mode active', () => ui.evaluate(`document.querySelector('[data-testid="ilp-sim-outcome"]')?.getAttribute('data-mode') === 'save' && document.querySelector('[data-testid="ilp-sim-btn-save"]')?.getAttribute('aria-pressed') === 'true'`), 4000)
-  await ui.evaluate(`document.querySelector('[data-testid="ilp-sim-btn-dismiss"]').click()`)
-  await ui.waitFor('sim dismiss mode active', () => ui.evaluate(`document.querySelector('[data-testid="ilp-sim-outcome"]')?.getAttribute('data-mode') === 'dismiss' && document.querySelector('[data-testid="ilp-sim-btn-dismiss"]')?.getAttribute('aria-pressed') === 'true'`), 4000)
-  await ui.evaluate(`document.querySelector('[data-testid="ilp-sim-btn-idle"]').click()`)
-  await ui.waitFor('sim idle restored', () => ui.evaluate(`document.querySelector('[data-testid="ilp-sim-outcome"]')?.getAttribute('data-mode') === 'idle' && document.querySelector('[data-testid="ilp-sim-btn-idle"]')?.getAttribute('aria-pressed') === 'true'`), 4000)
-  await ui.evaluate(`document.querySelector('[data-testid="ilp-sim-summary"]').click()`)
-  await ui.waitFor('welcome preview details closed cleanly', () => ui.evaluate(`document.querySelector('[data-testid="ilp-welcome-preview"]')?.open === false`), 4000)
+  })()`)
+  assert.equal(emptyCommandIslandCheck.hasDirectStudy, true, 'welcome page must keep top 1-on-1 study command island')
+  assert.equal(emptyCommandIslandCheck.chipCount, 4, 'welcome page must keep 4 recommended topic chips')
+  assert.equal(emptyCommandIslandCheck.totalSolidCount, 1, '0/0 empty workbench must have strictly 1 solid CTA button')
 
   // Verify 0 + 3 (`user03`) Plan A direct-unfold + inline 10s quick-quiz 0/4 -> 2/4 upgrade + Undo, then clear_all -> 0/0
   await ui.evaluate(`(async () => {
@@ -712,8 +692,13 @@ try {
   assert.ok(inlineQuizCheck, 'expected an unread row id for inline 10s quiz')
   await ui.evaluate(`document.querySelector('[data-testid="ilp-row-quiz-btn-${inlineQuizCheck}"]').click()`)
   await ui.waitFor('inline 10s quiz opened inside row', () => ui.evaluate(`Boolean(document.querySelector('[data-testid="ilp-inline-quiz-${inlineQuizCheck}"]'))`), 6000)
+  const blindBeforePick = await ui.evaluate(`Boolean(document.querySelector('[data-testid="ilp-inline-quiz-${inlineQuizCheck}"] .ilp-compare-grid'))`)
+  assert.equal(blindBeforePick, false, 'inline 10s blind quiz must hide 核心取舍/避开的坑 before picking')
   await ui.evaluate(`document.querySelector('[data-testid="ilp-inline-opt-${inlineQuizCheck}-B"]').click()`)
-  await ui.waitFor('inline quiz feedback and 2/4 upgrade button shown', () => ui.evaluate(`Boolean(document.querySelector('[data-testid="ilp-inline-upgrade-${inlineQuizCheck}"]'))`), 6000)
+  await ui.waitFor('inline quiz feedback, compare reveal, and 2/4 upgrade button shown', () => ui.evaluate(`(
+    Boolean(document.querySelector('[data-testid="ilp-inline-upgrade-${inlineQuizCheck}"]')) &&
+    Boolean(document.querySelector('[data-testid="ilp-inline-quiz-${inlineQuizCheck}"] .ilp-compare-grid'))
+  )`), 6000)
   await ui.evaluate(`document.querySelector('[data-testid="ilp-inline-upgrade-${inlineQuizCheck}"]').click()`)
   await ui.waitFor('unread row promoted in-place to 2/4 saved row', () => ui.evaluate(`(
     document.querySelectorAll('.ilp-row.is-unread').length === 2 &&
@@ -732,18 +717,23 @@ try {
   // Dismiss any residual toast, then load sample pack (5 items + 6 triage -> 3 unfolded + overflow bar + 5 saved!)
   await ui.evaluate(`document.querySelector('[data-testid="ilp-toast-close"]')?.click()`)
   await ui.evaluate(`document.querySelector('[data-testid="ilp-load-samples-btn"]').click()`)
-  await ui.waitFor('sample spotlight + unified sheet + overflow bar (>3 unread) loaded', () => ui.evaluate(`(
+  await ui.waitFor('sample unified sheet + pinned priority + overflow bar (>3 unread) loaded', () => ui.evaluate(`(
     Boolean(document.querySelector('[data-testid="ilp-direct-study"]')) &&
-    Boolean(document.querySelector('[data-testid="ilp-spotlight"]')) &&
+    !document.querySelector('[data-testid="ilp-spotlight"]') &&
+    !document.querySelector('.ilp-sheet-head') &&
+    !document.querySelector('.ilp-track-pills') &&
+    Boolean(document.querySelector('[data-testid="ilp-toolbar"] [data-testid="ilp-track-select"]')) &&
+    Boolean(document.querySelector('[data-testid="ilp-sheet"] [data-testid="ilp-priority-badge"]')) &&
     Boolean(document.querySelector('[data-testid="ilp-preview-banner"]')) &&
     Boolean(document.querySelector('[data-testid="ilp-sheet"]')) &&
     Boolean(document.querySelector('[data-testid="ilp-overflow-bar"]')) &&
     document.querySelectorAll('.ilp-row.is-unread').length === 3 &&
     document.querySelectorAll('.ilp-row[data-row-kind="saved"]').length === 5 &&
+    [...document.querySelectorAll('.ilp-row-acts')].every(el => el.querySelectorAll(':scope > button').length === 1 && el.querySelectorAll(':scope > details.ilp-more-menu').length === 1) &&
     document.querySelectorAll('.ilp-track').length === 0
   )`), 15000)
 
-  // Verify non-empty header exposes non-destructive diagram toggle (`工作原理图`) without wiping accumulated ledger
+  // Verify non-empty header exposes non-destructive diagram toggle (`工作原理`) without wiping accumulated ledger
   const guideCollapsedCheck = await ui.evaluate(`(() => {
     const btn = document.querySelector('[data-testid="ilp-toggle-guide-btn"]')
     return {
@@ -753,13 +743,13 @@ try {
       guideVisible: Boolean(document.querySelector('[data-testid="ilp-visual-guide"]')),
     }
   })()`)
-  assert.equal(guideCollapsedCheck.exists, true, 'non-empty header must show 工作原理图 toggle')
-  assert.equal(guideCollapsedCheck.expanded, 'false', '工作原理图 toggle must start collapsed')
+  assert.equal(guideCollapsedCheck.exists, true, 'non-empty header must show 工作原理 toggle')
+  assert.equal(guideCollapsedCheck.expanded, 'false', '工作原理 toggle must start collapsed')
   assert.equal(guideCollapsedCheck.guideVisible, false)
   await ui.evaluate(`document.querySelector('[data-testid="ilp-toggle-guide-btn"]').click()`)
-  const guideOpenedCheck = await ui.waitFor('工作原理图 opened alongside spotlight', () => ui.evaluate(`(() => {
+  const guideOpenedCheck = await ui.waitFor('工作原理 opened alongside single ledger', () => ui.evaluate(`(() => {
     const g = document.querySelector('[data-testid="ilp-visual-guide"]')
-    const s = document.querySelector('[data-testid="ilp-spotlight"]')
+    const s = document.querySelector('[data-testid="ilp-sheet"]')
     const btn = document.querySelector('[data-testid="ilp-toggle-guide-btn"]')
     if (!g || !s || !btn || btn.getAttribute('aria-expanded') !== 'true') return null
     return {
@@ -767,14 +757,14 @@ try {
       mode: g.getAttribute('data-guide-mode'),
       borderTop: getComputedStyle(g).borderTopWidth,
       guideVisible: g.offsetHeight > 0,
-      spotlightVisible: s.offsetHeight > 0,
+      sheetVisible: s.offsetHeight > 0,
       hasCloseBtn: Boolean(document.querySelector('[data-testid="ilp-close-guide-btn"]')),
     }
   })()`), 6000)
   assert.equal(guideOpenedCheck.guideVisible, true)
   assert.equal(guideOpenedCheck.mode, 'accumulated')
   assert.notEqual(guideOpenedCheck.borderTop, '0px', 'accumulated guide mode must wrap inside soft container')
-  assert.equal(guideOpenedCheck.spotlightVisible, true, 'opening 工作原理图 must preserve accumulated spotlight below')
+  assert.equal(guideOpenedCheck.sheetVisible, true, 'opening 工作原理 must preserve accumulated ledger sheet below')
   assert.equal(guideOpenedCheck.hasCloseBtn, true)
   await ui.evaluate(`document.querySelector('[data-testid="ilp-toggle-guide-btn"]').click()`)
   await ui.waitFor('工作原理图 collapsed cleanly', () => ui.evaluate(`!document.querySelector('[data-testid="ilp-visual-guide"]') && document.querySelector('[data-testid="ilp-toggle-guide-btn"]')?.getAttribute('aria-expanded') === 'false'`), 6000)
@@ -827,7 +817,7 @@ try {
   }
 
   // 2. Native <dialog closedby="any"> showModal() checks: EvidenceDialog (#ilp-skill-dialog) & SprintDialog (#ilp-sprint-dialog)
-  await ui.evaluate(`document.querySelector('[data-testid="ilp-open-evidence-modal"]').click()`)
+  await ui.evaluate(`document.querySelector('.ilp-row[data-row-kind="saved"] [data-testid^="ilp-row-card-"]').click()`)
   const modalState = await ui.waitFor('native skill dialog open', () => ui.evaluate(`(() => {
     const d = document.querySelector('[data-testid="ilp-skill-dialog"]');
     if (!d || !d.open) return null;
@@ -867,11 +857,21 @@ try {
   await ui.evaluate(`document.querySelector('[data-testid="ilp-sprint-close-btn"]').click()`)
   await ui.waitFor('native sprint dialog closed', () => ui.evaluate(`!document.querySelector('[data-testid="ilp-sprint-dialog"]')?.open`), 5000)
 
-  // 3. Capture 4 Workbench @2x Screenshots (Light 1440, Dark 1440, Dark 680 split, Dark 390 narrow)
-  await captureShot('rc3-01-workbench-1440-light.png', 1440, 900, 'light', false)
-  await captureShot('rc3-02-workbench-1440-dark.png', 1440, 900, 'dark', false)
-  await captureShot('rc3-03-workbench-split-680-dark.png', 680, 900, 'dark', true)
-  await captureShot('rc3-04-workbench-narrow-390-dark.png', 390, 844, 'dark', true)
+  // 3. Capture Workbench @2x Screenshots (Light 1440, Inline Blind Quiz Light 1440, Dark 1440, Dark 680 split, Dark 390 narrow)
+  await captureShot('02-ledger-overview-1440-light.png', 1440, 900, 'light', false)
+  const firstUnreadId = await ui.evaluate(`document.querySelector('.ilp-row.is-unread')?.getAttribute('data-testid')?.replace(/^ilp-row-/, '') || null`)
+  assert.ok(firstUnreadId, 'expected first unread row for inline blind quiz screenshot')
+  await ui.evaluate(`document.querySelector('[data-testid="ilp-row-quiz-btn-${firstUnreadId}"]').click()`)
+  await ui.waitFor('inline blind quiz visible for screenshot', () => ui.evaluate(`Boolean(document.querySelector('[data-testid="ilp-inline-quiz-${firstUnreadId}"]'))`), 6000)
+  const spoilerBeforeCapture = await ui.evaluate(`Boolean(document.querySelector('[data-testid="ilp-inline-quiz-${firstUnreadId}"] .ilp-compare-grid'))`)
+  assert.equal(spoilerBeforeCapture, false, 'inline blind quiz screenshot must show blind question without spoiling conclusions')
+  await captureShot('03-ledger-inline-blind-quiz-1440-light.png', 1440, 900, 'light', false)
+  await ui.evaluate(`document.querySelector('[data-testid="ilp-row-quiz-btn-${firstUnreadId}"]').click()`)
+  await ui.waitFor('inline blind quiz closed after screenshot', () => ui.evaluate(`!document.querySelector('[data-testid="ilp-inline-quiz-${firstUnreadId}"]')`), 6000)
+
+  await captureShot('02b-ledger-overview-1440-dark.png', 1440, 900, 'dark', false)
+  await captureShot('07-workbench-split-680-dark.png', 680, 900, 'dark', true)
+  await captureShot('08-workbench-narrow-390-dark.png', 390, 844, 'dark', true)
   const narrowInputH = await ui.evaluate(`Math.round(document.querySelector('.ilp-intent-input')?.getBoundingClientRect().height || 0)`)
   assert.ok(narrowInputH >= 30 && narrowInputH <= 52, `narrow 390px .ilp-intent-input must stay single-line (<=52px), got ${narrowInputH}`)
 
@@ -889,7 +889,7 @@ try {
   })()`)
   await delay(100)
 
-  await captureShot('rc3-00-welcome-1440-light.png', 1440, 900, 'light', false)
+  await captureShot('01-empty-welcome-1440-light.png', 1440, 900, 'light', false)
   const lightBtnCheck = await ui.evaluate(`(() => {
     const parseLum = (css) => {
       const m = /rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/.exec(css || '')
@@ -920,25 +920,17 @@ try {
   assert.ok(lightBtnCheck.priFgLum !== null && lightBtnCheck.priFgLum > 0.85, `light primary CTA text must be light, got ${lightBtnCheck.priFg} (lum=${lightBtnCheck.priFgLum})`)
   assert.ok(lightBtnCheck.secBgLum !== null && lightBtnCheck.secBgLum > 0.85, `light secondary button bg must be bright panel, got ${lightBtnCheck.secBg} (lum=${lightBtnCheck.secBgLum})`)
 
-  await captureShot('rc3-00-welcome-1440-dark.png', 1440, 900, 'dark', false)
+  await captureShot('01b-empty-welcome-1440-dark.png', 1440, 900, 'dark', false)
   await captureShot('rc3-00b-welcome-680-dark.png', 680, 900, 'dark', true)
   const splitWelcomeCols = await ui.evaluate(`getComputedStyle(document.querySelector('.ilp-story-grid')).gridTemplateColumns.trim()`)
   assert.equal(splitWelcomeCols.includes(' '), false, `680px welcome storyboard must stack to 1 column, got gridTemplateColumns=${splitWelcomeCols}`)
-
-  await ui.evaluate(`document.querySelector('[data-testid="ilp-sim-summary"]').click()`)
-  await ui.waitFor('sim details opened for screenshot', () => ui.evaluate(`document.querySelector('[data-testid="ilp-welcome-preview"]')?.open === true`), 5000)
-  await ui.evaluate(`document.querySelector('[data-testid="ilp-sim-btn-coach"]').click()`)
-  await ui.waitFor('sim coach active for screenshot', () => ui.evaluate(`document.querySelector('[data-testid="ilp-sim-outcome"]')?.getAttribute('data-mode') === 'coach'`), 5000)
-  await captureShot('rc3-00c-welcome-sim-coach-1440-dark.png', 1440, 900, 'dark', false)
-  await ui.evaluate(`document.querySelector('[data-testid="ilp-sim-btn-idle"]').click()`)
-  await ui.evaluate(`document.querySelector('[data-testid="ilp-sim-summary"]').click()`)
 
   // Restore 1440x900 light + expanded sidebar + sample ledger for Probes P1, P2, P3
   await ui.command('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false })
   await setHostTheme(ui, 'light')
   await toggleHostSidebar(ui, false)
   await ui.evaluate(`document.querySelector('[data-testid="ilp-load-samples-btn"]').click()`)
-  await ui.waitFor('sample ledger restored for probes', () => ui.evaluate(`Boolean(document.querySelector('[data-testid="ilp-spotlight"]'))`), 10000)
+  await ui.waitFor('sample ledger restored for probes', () => ui.evaluate(`Boolean(document.querySelector('[data-testid="ilp-sheet"] [data-testid="ilp-priority-badge"]'))`), 10000)
 
   // 4. Probe P1 + P2: Ensure practice workspace -> open clean session -> send normal work prompt -> observe streaming -> settled shield -> open right sidebar drawer!
   const wsPrep = await ui.evaluate(`fetch('/api/incidental_learn/action', {
@@ -1070,15 +1062,15 @@ try {
   // Capture @2x collapsed strip in Light & Dark, checking WCAG contrast in Dark too, then restore Light
   await delay(150)
   const shot05a = await ui.command('Page.captureScreenshot', { format: 'png', fromSurface: true })
-  fs.writeFileSync(path.join(OUT_DIR, 'rc3-05a-chat-strip-collapsed-1440-light.png'), Buffer.from(shot05a.data, 'base64'))
-  shots.push({ name: 'rc3-05a-chat-strip-collapsed-1440-light.png', width: 1440, height: 900, theme: 'light' })
+  fs.writeFileSync(path.join(OUT_DIR, '04-chat-strip-collapsed-1440-light.png'), Buffer.from(shot05a.data, 'base64'))
+  shots.push({ name: '04-chat-strip-collapsed-1440-light.png', width: 1440, height: 900, theme: 'light' })
 
   await setHostTheme(ui, 'dark')
   const collapsedDarkCheck = await ui.evaluate(measureStripStyle)
   assert.ok(collapsedDarkCheck.contrast >= 4.5, `dark topic contrast on strip must be >= 4.5, got ${collapsedDarkCheck.contrast}`)
   const shot05b = await ui.command('Page.captureScreenshot', { format: 'png', fromSurface: true })
-  fs.writeFileSync(path.join(OUT_DIR, 'rc3-05b-chat-strip-collapsed-1440-dark.png'), Buffer.from(shot05b.data, 'base64'))
-  shots.push({ name: 'rc3-05b-chat-strip-collapsed-1440-dark.png', width: 1440, height: 900, theme: 'dark' })
+  fs.writeFileSync(path.join(OUT_DIR, '04b-chat-strip-collapsed-1440-dark.png'), Buffer.from(shot05b.data, 'base64'))
+  shots.push({ name: '04b-chat-strip-collapsed-1440-dark.png', width: 1440, height: 900, theme: 'dark' })
   await setHostTheme(ui, 'light')
 
   // Verify composer draft protection + click <summary> to expand + non-destructive right-drawer trigger
@@ -1094,7 +1086,7 @@ try {
   await delay(100)
 
   await ui.evaluate(`document.querySelector('[data-testid="ilp-strip-summary"]').click()`)
-  const expandedLightCheck = await ui.waitFor('strip details expanded', () => ui.evaluate(`(() => {
+  const expandedLightCheck = await ui.waitFor('strip details expanded with blind quiz first', () => ui.evaluate(`(() => {
     const details = document.querySelector('[data-testid="ilp-shield-card"]')
     if (!details || !details.open) return null
     const topic = details.querySelector('.ilp-strip-topic')
@@ -1102,11 +1094,15 @@ try {
       open: details.open,
       topicFontWeight: getComputedStyle(topic).fontWeight,
       topicColorCss: getComputedStyle(topic).color,
+      hasFactsBeforeGuess: Boolean(details.querySelector('.ilp-facts-compact')),
+      hasPeekBtn: Boolean(details.querySelector('[data-testid="ilp-shield-peek-btn"]')),
     }
   })()`), 6000)
   assert.equal(expandedLightCheck.open, true, 'clicking summary must expand strip details')
   assert.equal(expandedLightCheck.topicFontWeight, '400', 'expanded strip topic must stay unbolded (400)')
   assert.equal(expandedLightCheck.topicColorCss, collapsedLightCheck.topicColorCss, 'expanded strip topic must stay muted gray')
+  assert.equal(expandedLightCheck.hasFactsBeforeGuess, false, 'expanded strip must wait for answer/peek before showing conclusions')
+  assert.equal(expandedLightCheck.hasPeekBtn, true, 'expanded strip must show 直接看结论 button')
 
   await ui.evaluate(`document.querySelector('[data-testid="ilp-shield-coach-btn"]').click()`)
   await ui.waitFor('right sidebar learning drawer mounted and slid open', () => ui.evaluate(`(() => {
@@ -1117,10 +1113,14 @@ try {
   })()`), 10000)
   await delay(250)
 
-  // Capture @2x screenshot of live chat + expanded strip + right learning drawer + preserved draft
+  // Capture @2x screenshot of live chat + expanded blind strip + right learning drawer + preserved draft
   const shot05 = await ui.command('Page.captureScreenshot', { format: 'png', fromSurface: true })
-  fs.writeFileSync(path.join(OUT_DIR, 'rc3-05-chat-shield-drawer-1440-light.png'), Buffer.from(shot05.data, 'base64'))
-  shots.push({ name: 'rc3-05-chat-shield-drawer-1440-light.png', width: 1440, height: 900, theme: 'light' })
+  fs.writeFileSync(path.join(OUT_DIR, '05-chat-strip-and-right-drawer-1440-light.png'), Buffer.from(shot05.data, 'base64'))
+  shots.push({ name: '05-chat-strip-and-right-drawer-1440-light.png', width: 1440, height: 900, theme: 'light' })
+
+  // Test peek reveal on strip ("直接看结论")
+  await ui.evaluate(`document.querySelector('[data-testid="ilp-shield-peek-btn"]').click()`)
+  await ui.waitFor('strip facts revealed after peek', () => ui.evaluate(`Boolean(document.querySelector('[data-testid="ilp-shield-card"] .ilp-facts-compact'))`), 5000)
 
   // Answer option A in right drawer -> verify tier upgrades & main composer draft stays untouched!
   await ui.evaluate(`document.querySelector('[data-testid="ilp-drawer-opt-A"]').click()`)
@@ -1168,10 +1168,15 @@ try {
 
   // Switch back to 顺带私教 workbench -> Probe P3!
   await ui.evaluate(`document.querySelector('[data-testid="ilp-composer-pill"]').click()`)
-  await ui.waitFor('back on workbench', () => ui.evaluate(`Boolean(document.querySelector('[data-testid="ilp-start-deep-learn"]'))`), 10000)
+  await ui.waitFor('back on workbench', () => ui.evaluate(`Boolean(document.querySelector('[data-testid="ilp-row-more-item-container-cascade"]'))`), 10000)
 
-  // 5. Probe P3: Click 「开始 3 分钟闯关」 -> opens native session & receives Round 1 learn-quiz -> test draft guard -> submit option B -> learn_checkpoint + learn-pass!
-  await ui.evaluate(`document.querySelector('[data-testid="ilp-start-deep-learn"]').click()`)
+  // 5. Probe P3: Open `⋯` menu on priority item -> Click 「去 1 对 1 闯关」 -> opens native session & receives Round 1 learn-quiz -> test draft guard -> submit option B -> learn_checkpoint + learn-pass!
+  await ui.evaluate(`(() => {
+    const more = document.querySelector('[data-testid="ilp-row-more-item-container-cascade"]')
+    more.querySelector('summary').click()
+  })()`)
+  await ui.waitFor('priority row more menu open', () => ui.evaluate(`document.querySelector('[data-testid="ilp-row-more-item-container-cascade"]')?.open === true`), 5000)
+  await ui.evaluate(`document.querySelector('[data-testid="ilp-row-drill-item-container-cascade"]').click()`)
   await ui.waitFor('learn-quiz fence rendered', () => ui.evaluate(`Boolean(document.querySelector('[data-testid="ilp-learn-quiz-card"]'))`), 20000)
 
   // First verify non-empty draft guard: insert draft into visible composer, confirm it landed in editor, then click option B -> draft is NOT overwritten & guard banner appears!
@@ -1209,8 +1214,8 @@ try {
   await setHostTheme(ui, 'dark')
   await delay(150)
   const shot06 = await ui.command('Page.captureScreenshot', { format: 'png', fromSurface: true })
-  fs.writeFileSync(path.join(OUT_DIR, 'rc3-06-deep-learn-pass-1440-dark.png'), Buffer.from(shot06.data, 'base64'))
-  shots.push({ name: 'rc3-06-deep-learn-pass-1440-dark.png', width: 1440, height: 900, theme: 'dark' })
+  fs.writeFileSync(path.join(OUT_DIR, '06-deep-learn-pass-1440-dark.png'), Buffer.from(shot06.data, 'base64'))
+  shots.push({ name: '06-deep-learn-pass-1440-dark.png', width: 1440, height: 900, theme: 'dark' })
 
   const passView = await ui.evaluate(`fetch('/api/incidental_learn/view').then(r => r.json())`)
   const upgraded = passView.snapshot.items.find(it => it.id === 'item-container-cascade')

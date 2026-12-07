@@ -20,6 +20,7 @@ import {
   parseLearnPassFence,
   parseLearnQuizFence,
   parseShieldFence,
+  STARTER_SAMPLE_PACK,
 } from '../shared/schema.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -356,6 +357,8 @@ test('tool schemas omit required:false and share live mutations cleanly', async 
 test('systemPrompt stays within strict 1150 UTF-8 byte budget and toggles by turn scope', () => {
   const bytes = Buffer.byteLength(LEARN_SYSTEM_PROMPT, 'utf8')
   assert.ok(bytes <= LEARN_PROMPT_MAX_BYTES, `Expected prompt <= ${LEARN_PROMPT_MAX_BYTES} bytes, got ${bytes}`)
+  assert.match(LEARN_SYSTEM_PROMPT, /写法甲\s*\/\s*写法乙/)
+  assert.match(LEARN_SYSTEM_PROMPT, /A\/B\/C/)
 
   let registeredSpec = null
   const mockCtx = {
@@ -563,10 +566,27 @@ test('V5 Plan A 3-layer precision guard: low-quality skip, 8-cap FIFO eviction, 
   assert.equal(undonePromo.snapshot.triage.some(c => c.title === targetCand.title), true)
 })
 
-test('compiled client.js renders quiet GitHub colophon footer with GitHub, Releases, and Issues links', async () => {
+test('starter samples provide three choices and vary the correct key', () => {
+  for (const cards of [STARTER_SAMPLE_PACK.items, STARTER_SAMPLE_PACK.triage]) {
+    const correctKeys = new Set()
+    for (const { id, quiz } of cards) {
+      assert.ok(quiz, `Missing quiz for ${id}`)
+      assert.deepEqual(quiz.options.map(opt => opt.key), ['A', 'B', 'C'])
+      const correct = quiz.options.filter(opt => opt.correct)
+      assert.equal(correct.length, 1, id)
+      correctKeys.add(correct[0].key)
+    }
+    assert.deepEqual(correctKeys, new Set(['A', 'B', 'C']))
+  }
+})
+
+async function loadCompiledClient(snapshot = { tracks: [], triage: [], items: [] }, workspaces = []) {
   const vm = await import('node:vm')
   const code = fs.readFileSync(path.join(ROOT, 'client.js'), 'utf8')
   let loaded = null
+  let activeMount = null
+  const requests = []
+  const opened = []
   const React = {
     Fragment: 'Fragment',
     createElement: (type, props, ...children) => ({
@@ -575,13 +595,17 @@ test('compiled client.js renders quiet GitHub colophon footer with GitHub, Relea
       children: children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false && c !== true),
     }),
     useState: init => {
-      const val = typeof init === 'function' ? init() : init
-      if (val && typeof val === 'object' && Object.hasOwn(val, 'snapshot') && !val.snapshot) {
-        return [{ ...val, loading: false, snapshot: { tracks: [], triage: [], items: [] } }, () => {}]
+      const { state } = activeMount
+      const idx = activeMount.index++
+      if (!(idx in state)) {
+        const val = typeof init === 'function' ? init() : init
+        state[idx] = val && typeof val === 'object' && Object.hasOwn(val, 'snapshot')
+          ? { ...val, loading: false, snapshot, workspaces }
+          : val
       }
-      return [val, () => {}]
+      return [state[idx], next => { state[idx] = typeof next === 'function' ? next(state[idx]) : next }]
     },
-    useEffect: () => {},
+    useEffect: effect => { if (activeMount) activeMount.effects.push(effect) },
     useRef: init => ({ current: init }),
     useMemo: fn => fn(),
     useCallback: fn => fn,
@@ -590,33 +614,85 @@ test('compiled client.js renders quiet GitHub colophon footer with GitHub, Relea
     window: { __ModuleLoader__: { load: entry => { loaded = entry } } },
     document: { createElement: () => ({ dataset: {}, textContent: '', remove() {} }), head: { appendChild() {} }, getElementById: () => null },
     AbortController, AbortSignal, setTimeout, clearTimeout, URL, console,
-    fetch: async () => ({ ok: true, json: async () => ({ workbench: { stats: {}, skills: [], triage: [] } }) }),
+    fetch: async (url, options) => {
+      if (options?.body) requests.push(JSON.parse(options.body))
+      return { ok: true, json: async () => ({ ok: true, workspace: { workspaceId: 'ws-fallback' } }) }
+    },
   })
   const mod = loaded.factory(name => (name === 'react' ? React : {}))
   const regs = []
   mod.apply({
     layout: { selectPanel() {} },
+    uiWorkspace: { openWorkspace(id) { opened.push(id) } },
+    sidebarRight: { openTab() {} },
     effect: fn => fn(),
     sidebarRightTabs: { register: () => () => {} },
     slots: { inject: (_n, fn) => fn(), register: (opts, Comp) => { regs.push({ opts, Comp }); return () => {} }, entriesOfSlot: () => [], subscribe: () => () => {} },
     workspaces: { list: { getSnapshot: () => ({ items: [] }), subscribe: () => () => {} } },
   })
-  const Main = regs.find(r => r.opts.name === 'main' && r.opts.key === 'incidental-learn').Comp
   const expand = n => {
     if (!n || typeof n !== 'object') return n
     if (Array.isArray(n)) return n.map(expand)
     if (typeof n.type === 'function') return expand(n.type({ ...(n.props || {}), children: n.children }))
     return { ...n, children: (n.children || []).map(expand) }
   }
-  const findAll = (n, p, acc = []) => {
-    if (!n || typeof n !== 'object') return acc
-    if (Array.isArray(n)) { n.forEach(x => findAll(x, p, acc)); return acc }
-    if (p(n)) acc.push(n)
-    ;(n.children || []).forEach(c => findAll(c, p, acc))
-    return acc
+
+  function mount(name, key, props = {}) {
+    const { Comp } = regs.find(r => r.opts.name === name && r.opts.key === key)
+    const instance = { state: [], effects: [], index: 0 }
+    let tree
+    function render() {
+      activeMount = instance
+      instance.index = 0
+      instance.effects = []
+      try {
+        tree = expand(React.createElement(Comp, props))
+      } finally {
+        activeMount = null
+      }
+      return tree
+    }
+    render()
+    return {
+      render,
+      runMountEffects: () => instance.effects.forEach(effect => effect()),
+      byId: id => findAll(tree, n => n.props?.['data-testid'] === id)[0],
+      byClass: name => findAll(tree, n => n.props?.className?.split(' ').includes(name)),
+    }
   }
-  const tree = expand(React.createElement(Main, {}))
-  const footer = findAll(tree, n => n.type === 'footer' && n.props?.['data-testid'] === 'ilp-colophon')[0]
+  return { mount, opened, requests }
+}
+
+function findAll(n, predicate, found = []) {
+  if (!n || typeof n !== 'object') return found
+  if (Array.isArray(n)) {
+    n.forEach(x => findAll(x, predicate, found))
+    return found
+  }
+  if (predicate(n)) found.push(n)
+  for (const child of n.children || []) findAll(child, predicate, found)
+  return found
+}
+
+test('compiled client welcomes with one primary CTA and opens the selected workspace', async () => {
+  const { mount, opened, requests } = await loadCompiledClient(undefined, [{ id: 'ws-test', name: 'Test' }])
+  const main = mount('main', 'incidental-learn')
+  const startChat = main.byId('ilp-start-chat-cta')
+  startChat.props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(opened, ['ws-test'])
+  assert.deepEqual(requests, [])
+  assert.deepEqual(main.byClass('solid'), [startChat])
+  assert.equal(findAll(main.byClass('ilp-header-acts')[0], n => n.type === 'button').length, 0)
+  assert.equal(main.byId('ilp-toggle-guide-btn'), undefined)
+  assert.equal(main.byId('ilp-welcome-preview'), undefined)
+  assert.ok(main.byId('ilp-direct-study'))
+  assert.equal(main.byId('ilp-direct-ws-select').props.value, 'ws-test')
+  for (let idx = 0; idx < 4; idx++) assert.ok(main.byId('ilp-direct-chip-' + idx))
+  main.byId('ilp-direct-chip-0').props.onClick()
+  main.render()
+  assert.equal(main.byId('ilp-direct-start-btn').props.className, 'ilp-btn solid sm')
+  const footer = main.byId('ilp-colophon')
   assert.ok(footer)
   const links = findAll(footer, n => n.type === 'a')
   assert.deepEqual(links.map(a => [a.props.href, a.props.target, a.props.rel]), [
@@ -624,4 +700,85 @@ test('compiled client.js renders quiet GitHub colophon footer with GitHub, Relea
     ['https://github.com/oxmumu3/dsh-incidental-learn/releases', '_blank', 'noopener noreferrer'],
     ['https://github.com/oxmumu3/dsh-incidental-learn/issues', '_blank', 'noopener noreferrer'],
   ])
+
+  const freshClient = await loadCompiledClient()
+  const freshMain = freshClient.mount('main', 'incidental-learn')
+  assert.equal(freshMain.byId('ilp-direct-ws-select').props.disabled, true)
+  freshMain.byId('ilp-start-chat-cta').props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(freshClient.opened, ['ws-fallback'])
+  assert.deepEqual(freshClient.requests, [{ action: 'ensure_practice_workspace' }])
+})
+
+test('populated ledger pins the priority row and keeps quick drill blind until answer or peek', async () => {
+  const [unread, secondUnread] = STARTER_SAMPLE_PACK.triage
+  const [saved, otherSaved, priority] = STARTER_SAMPLE_PACK.items
+  const { mount, requests } = await loadCompiledClient({
+    tracks: STARTER_SAMPLE_PACK.tracks,
+    triage: [unread, secondUnread],
+    items: [saved, otherSaved, priority],
+    spotlight: priority,
+  })
+  const main = mount('main', 'incidental-learn')
+  assert.ok(main.byId('ilp-direct-study'))
+  assert.ok(main.byId('ilp-track-select'))
+  assert.deepEqual(main.byClass('ilp-row').filter(n => n.props['data-row-kind'] === 'saved').map(n => n.props['data-testid']),
+    [priority, saved, otherSaved].map(row => 'ilp-row-' + row.id))
+  assert.equal(main.byClass('priority').length, 1)
+  assert.equal(main.byId('ilp-row-drill-' + priority.id).props['data-action-priority'], 'true')
+  assert.equal(main.byClass('ilp-row-summary')[0].children[0], unread.probe)
+
+  main.byId('ilp-row-quiz-btn-' + unread.id).props.onClick()
+  main.render()
+  assert.equal(main.byClass('ilp-compare-grid').length, 0)
+  assert.equal(main.byClass('ilp-quiz-opt').length, 3)
+  const wrong = main.byId('ilp-inline-opt-' + unread.id + '-A')
+  wrong.props.onClick()
+  main.render()
+  assert.equal(main.byClass('is-wrong').length, 1)
+  assert.equal(main.byClass('is-correct-hint').length, 1)
+  assert.equal(main.byClass('ilp-compare-grid').length, 1)
+  main.byId('ilp-inline-upgrade-' + unread.id).props.onClick()
+  assert.equal(requests[0].action, 'record_micro_drill')
+  assert.equal(requests[0].candId, unread.id)
+  assert.equal(requests[0].correct, false)
+  assert.equal(requests[0].toTier, 2)
+  await new Promise(resolve => setImmediate(resolve))
+
+  main.render()
+  main.byId('ilp-row-quiz-btn-' + secondUnread.id).props.onClick()
+  main.render()
+  main.byId('ilp-inline-peek-' + secondUnread.id).props.onClick()
+  main.render()
+  assert.equal(main.byClass('ilp-compare-grid').length, 1)
+  assert.equal(main.byId('ilp-inline-upgrade-' + secondUnread.id), undefined)
+  assert.equal(requests.length, 1, 'Peeking writes no mastery evidence')
+})
+
+test('collapsed shield auto-captures and records an answer, while drawer peek only reveals facts', async () => {
+  const card = STARTER_SAMPLE_PACK.triage[0]
+  const { mount, requests } = await loadCompiledClient()
+  const shield = mount('conversation.chat.markdown.fence', 'shield', { sessionId: 'test', code: JSON.stringify(card) })
+  assert.equal(shield.byId('ilp-shield-card').props.open, undefined)
+  assert.equal(shield.byClass('ilp-facts-compact').length, 0)
+  shield.runMountEffects()
+  assert.equal(requests[0].action, 'capture_candidate')
+  assert.equal(requests[0].auto, true)
+  shield.byId('ilp-shield-coach-btn').props.onClick()
+
+  const drawer = mount('sidebar.right.pane.tab', '@oxmumu3/dsh-incidental-learn/coach', { sessionId: 'test' })
+  assert.ok(drawer.byId('ilp-coach-drawer'))
+  assert.equal(drawer.byClass('ilp-drawer-fb').length, 0)
+  drawer.byId('ilp-drawer-peek-btn').props.onClick()
+  drawer.render()
+  assert.equal(drawer.byClass('ilp-compare-k').length, 2)
+  assert.equal(requests.length, 1, 'Drawer peek writes no mastery evidence')
+
+  shield.byId('ilp-shield-opt-B').props.onClick()
+  shield.render()
+  assert.equal(shield.byClass('ilp-facts-compact').length, 1)
+  assert.equal(requests[1].action, 'record_micro_drill')
+  assert.equal(requests[1].toTier, 2)
+  assert.equal(requests[1].correct, true)
+  assert.equal(requests[1].selectedKey, 'B')
 })

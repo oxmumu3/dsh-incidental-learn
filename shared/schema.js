@@ -60,6 +60,16 @@ export const DEFAULT_TRACKS = [
   },
 ]
 
+function sampleQuiz(question, correctKey, choices) {
+  return {
+    question,
+    options: choices.map(([label, feedback], idx) => {
+      const key = 'ABC'[idx]
+      return { key, label, feedback, correct: key === correctKey }
+    }),
+  }
+}
+
 export const STARTER_SAMPLE_PACK = {
   tracks: DEFAULT_TRACKS,
   items: [
@@ -75,29 +85,11 @@ export const STARTER_SAMPLE_PACK = {
       probe: '如果把 @container (max-width: 580px) { grid-template-columns: 1fr } 写在双列网格之前，390px 下还会变成单列吗？',
       evidenceSummary: '在分屏窄栏场景中独立核对 @container 与基础规则先后顺序，待完成一次跨项目追问。',
       priority: 100,
-      quiz: {
-        question: 'DSH 右侧栏只占 420px，而桌面端窗口宽度有 1440px。为什么这里不能靠 @media (max-width: 600px) 切换单列？',
-        options: [
-          {
-            key: 'A',
-            label: '@media 只看整窗视口，1440px 窗口里它永远不触发',
-            correct: true,
-            feedback: '准确。宿主侧栏与分屏是内部容器变窄，必须由父元素设 container-type: inline-size 并用后置 @container 响应自身可用宽度。',
-          },
-          {
-            key: 'B',
-            label: 'Electron 里的 Chromium 不支持 @media 查询',
-            correct: false,
-            feedback: 'Electron 支持 @media，问题在于 @media 量的是整个窗口尺寸，量不到插件格子的真实宽度。',
-          },
-          {
-            key: 'C',
-            label: '应该改用 CSS overflow-x: auto 硬藏溢出',
-            correct: false,
-            feedback: '横向滚动会把卡片按钮挤出视野，属于掩盖布局崩坏。',
-          },
-        ],
-      },
+      quiz: sampleQuiz('整个窗口 1440px，面板缩到 420px。哪种断点既能覆盖分屏，又能保留宽面板的双列布局？', 'C', [
+        ['用视口媒体查询，把断点提高到 1440px', '同一窗口尺寸下，媒体查询无法区分宽面板和窄面板。'],
+        ['给双列改用 minmax(0, 1fr)，让列宽随面板缩小', '列可以缩窄，但显式的两列仍然存在，内容可能变得拥挤。'],
+        ['让面板成为查询容器，按面板宽度将内部网格切到单列', '面板宽度才是断点依据；同权重时，把覆盖规则放在基础网格之后。'],
+      ]),
     },
     {
       id: 'item-native-dialog-modal',
@@ -111,6 +103,11 @@ export const STARTER_SAMPLE_PACK = {
       probe: '为什么不能直接在 dialog 选择器上无条件写 display: flex，同时也不推荐手动给 html 加 overflow: hidden？',
       evidenceSummary: '在顺带私教证据窗与 modern-web-guidance 核验中准确说出 dialog[open] 作用域及 ::backdrop 滚动容器原理。',
       priority: 70,
+      quiz: sampleQuiz('证据窗要用 flex 布局，关闭时保留原生 dialog 行为。如何组织样式？', 'A', [
+        ['只在 dialog[open] 上声明 display: flex，用 showModal() 和 close() 控制弹窗', '布局规则只在打开时生效，关闭时由原生 dialog 自己处理隐藏和焦点。'],
+        ['给 dialog 始终设置 display: flex，用 aria-hidden 同步关闭状态', 'aria-hidden 影响无障碍树，不能代替视觉隐藏。'],
+        ['只在 dialog:modal 上声明 display: flex，所有入口都调用 show()', 'show() 打开的是非模态窗口，匹配不到 :modal。'],
+      ]),
     },
     {
       id: 'item-fence-vs-foldturns',
@@ -124,6 +121,11 @@ export const STARTER_SAMPLE_PACK = {
       probe: '什么适合做成正文里的持久学习卡，什么更适合留作后台动作的工具回执？',
       evidenceSummary: '对比过过程区自动折叠和正文自定义围栏的展示差异，能说清两者的边界。',
       priority: 85,
+      quiz: sampleQuiz('用户明天重开旧会话要能直接看到经验卡，同时能检查本轮工具动作。分别把两者放在哪里？', 'B', [
+        ['经验卡和工具回执都放进可折叠的工具输出', '过程区收起后，回看经验卡还需要先找到对应调用。'],
+        ['经验卡用回复正文围栏，工具回执留在工具过程区', '经验和最终回复一起回看，工具过程区仍保留执行细节。'],
+        ['工具回执放正文，经验卡只存在当时的侧栏状态', '重新打开会话时，临时侧栏状态未必能恢复。'],
+      ]),
     },
     {
       id: 'item-atomic-mtime-ledger',
@@ -137,6 +139,11 @@ export const STARTER_SAMPLE_PACK = {
       probe: '如果外部命令行刚塞入一条新卡片，桌面端不做 mtimeMs 校验就直接写盘会发生什么？',
       evidenceSummary: '已演练过双进程并发写盘的竞态保护，待在真实多端联动里验证一次。',
       priority: 92,
+      quiz: sampleQuiz('两个进程先后读到同一旧版本，各自新增一条并用临时文件 rename。怎样才能保住两条新增？', 'C', [
+        ['为两个临时文件使用不同名称，再分别 rename', '不同文件名避免临时文件相撞，后一次替换还是可能覆盖先前的新增。'],
+        ['在进程启动时读取最新文件，再把每次写入改成同步调用', '同步调用只阻塞本进程，另一个进程仍可在此期间写入。'],
+        ['协调写入顺序，在持锁期间重读并合并，再原子替换', '持锁范围覆盖读、合并、写；rename 负责切换完整文件，锁负责避免丢更新。'],
+      ]),
     },
     {
       id: 'item-wechat-search-firstscreen',
@@ -150,41 +157,61 @@ export const STARTER_SAMPLE_PACK = {
       probe: '面向老读者发长文和面向新用户发卡片，首屏第一眼各自最该放什么？',
       evidenceSummary: '对比大段说明文与三步图文流程卡后，能独立把首屏核心价值收在两秒可读范围内。',
       priority: 65,
+      quiz: sampleQuiz('同一篇流程文章要发给订阅读者，也要做成搜索卡片。搜索卡片的第一屏先交代什么？', 'B', [
+        ['开篇完整的个人经历，再用末句点出流程', '订阅读者可能愿意等故事展开，搜索读者需要先确认当前问题能否解决。'],
+        ['对应的搜索问题，以及读完后能完成的具体动作', '读者能先判断内容是否对题，再决定要不要读步骤。'],
+        ['三步动作的术语清单，把适用条件放到末屏', '知道有哪些步骤还不够，读者也要快速判断这些步骤适不适合自己。'],
+      ]),
     },
   ],
   triage: [
     {
       id: 'cand-draft-guard-lexical',
       trackId: 'track-frontend',
-      title: '点卡片快捷选项自动发送前，必须先检查输入框是否已有未发送草稿',
+      title: '快捷答题如何与原生输入框草稿共存',
       source: 'dsh-chat',
       epistemic: 'inferred',
       why: '用户可能正在输入框写长段话，直接替用户提交会覆盖未发送的心血。',
       rejected: '点击选择题卡片后不检查草稿状态直接覆写并提交。',
       probe: '输入框已有草稿时，点击卡片按钮应该触发哪两步保护？',
       lowValue: false,
+      quiz: sampleQuiz('用户正在写一段草稿，此时从学习卡点了 B。怎样让他能继续写，也能明确决定是否发出 B？', 'B', [
+        ['把 B 拼到现有草稿末尾，一次提交整段内容', '保留了字符，却替用户发送了尚未写完的原始草稿。'],
+        ['保留原草稿，并在卡片提供复制选项或明确替换并发送的操作', '学习卡可以承接答题意图，只有用户明确授权时才会替换草稿。'],
+        ['暂存当前草稿，自动发 B，发出后再恢复草稿', '草稿内容虽恢复，对话上下文已经因为自动发送改变。'],
+      ]),
     },
     {
       id: 'cand-sidebar-right-id-kind',
       trackId: 'track-engineering',
-      title: '插件插槽注册 ID 与按 kind 打开抽屉必须一一对应',
+      title: '点击后右侧栏没有打开，如何定位',
       source: 'superagent-review',
       epistemic: 'verified',
       why: '插槽定义表和侧栏激活接口往往分别按 id 和 kind 索引，混写会在打开侧栏时静音失败。',
       rejected: '凭直觉把槽位 key 与打开参数硬传成同一字符串。',
       probe: '当点击按钮开侧栏没报错却没反应时，最该先查哪两个注册字段？',
       lowValue: false,
+      quiz: sampleQuiz('右栏定义的 id 与 kind 不同。打开动作返回了 tab，但内容区空白，应优先核对什么？', 'C', [
+        ['比较左侧导航项的 id 与右侧 tab 的 kind', '左侧导航项与右侧正文走不同注册链路。'],
+        ['把正文插槽的 key 改成右栏定义的 kind', 'kind 供打开动作定位定义，正文插槽仍然按定义 id 匹配。'],
+        ['确认 openTab 使用定义的 kind，正文插槽 key 使用定义的 id', '打开与渲染分别按 kind 和 id 找同一份定义。'],
+      ]),
     },
     {
       id: 'cand-optional-schema-no-false',
       trackId: 'track-ai',
-      title: '工具可选参数应省略在 required 数组外，避免写 required: false',
+      title: '给模型注册工具时如何声明可选字段',
       source: 'codex',
       epistemic: 'verified',
       why: 'JSON Schema 2020-12 要求 required 是父对象的字符串数组，字段内写 required: false 会让模型工具注册校验失败。',
       rejected: '按旧表单习惯在字段定义对象里写 { type: "string", required: false }。',
       probe: '给大模型暴露一个可选字符串入参时，正确的 Schema 结构怎么写？',
       lowValue: false,
+      quiz: sampleQuiz('工具接受必填 title 和可选字符串 note。哪种声明允许调用方直接省略 note？', 'A', [
+        ['两个字段都定义在 properties，根对象的 required 只列 title', 'required 控制字段是否必须出现，properties 负责字段出现时的类型。'],
+        ['根对象 required 同时列 title 和 note，将 note 的类型设为 string 或 null', '允许 null 仍然要求调用者提供 note。'],
+        ['在 note 的属性对象里加 default: ""，根对象 required 仍然列出两个字段', 'default 是注解，不能让缺失的必填字段通过通用校验。'],
+      ]),
     },
     {
       id: 'cand-prompt-kv-cache',
@@ -196,6 +223,11 @@ export const STARTER_SAMPLE_PACK = {
       rejected: '每次对话把用户所有历史盲区拼进 system prompt。',
       probe: '为什么个人积累的卡片越多，系统提示词前缀越不能跟着变长？',
       lowValue: false,
+      quiz: sampleQuiz('每次对话要用同一份规则，最近的卡片摘要会变。如何让公共前缀尽量复用？', 'B', [
+        ['把摘要放在系统规则之前，保持规则正文完全一样', '缓存比较的是连续前缀，前面变化会影响后面的固定规则。'],
+        ['把稳定规则放前面，需要时再通过工具取摘要', '可共享的前缀保持不变，动态内容只在当前回合需要时加载。'],
+        ['每回合把规则和摘要一起重新压缩，保持总字节数相近', '长度接近并不代表开头的 token 连续一致。'],
+      ]),
     },
     {
       id: 'cand-routine-typo-log',
@@ -207,6 +239,11 @@ export const STARTER_SAMPLE_PACK = {
       rejected: '保留冗余调试输出。',
       probe: '常规脚本小改需要沉淀进技能账本吗？',
       lowValue: true,
+      quiz: sampleQuiz('一次改动只移除了临时 console.debug。什么新证据会让这件事值得沉淀？', 'C', [
+        ['这次一共删除了十处日志', '数量只反映改动范围，未必产生可迁移经验。'],
+        ['合并后构建测试仍然通过', '通过回归能确认改动安全，仍没有说明可复用的判断。'],
+        ['排查发现日志参数构造会拖慢热路径，并明确了何时应延迟求值', '这形成了有适用条件、可在别的热路径检验的性能取舍。'],
+      ]),
     },
     {
       id: 'cand-rename-readme-heading',
@@ -218,6 +255,11 @@ export const STARTER_SAMPLE_PACK = {
       rejected: '混用数字序号与无序列表。',
       probe: '何时应该主动清理此类低价值待分诊条目？',
       lowValue: true,
+      quiz: sampleQuiz('待看列表已快满。一条记录只写了统一 README 标题序号，应怎么处理？', 'A', [
+        ['从待看移除，把格式修改留在提交历史', '提交可供追溯，学习列表可以留给可迁移的判断。'],
+        ['转为已记下，因为它已经执行并提交', '执行完成和有值得记住的经验是两件事。'],
+        ['留到复盘，等它与其他格式修改合并为一条', '合并只能减少条目数，仍需要有具体设计取舍才值得复盘。'],
+      ]),
     },
   ],
 }
@@ -456,6 +498,8 @@ export function inferTrackIdFromTopic(text) {
   return 'track-engineering'
 }
 
+const BLIND_QUIZ_GUIDANCE = '代码片段统一用中性标签「写法甲 / 写法乙」；出 A/B/C 三个可信选项，恰有一个正确，轮换正确项位置，干扰项来自真实误区。'
+
 export function buildDeepLearnStarterPrompt(item) {
   const safe = item && typeof item === 'object' ? item : {}
   const tierLabel = MASTERY_LABELS[clampTier(safe.masteryTier || 1)]
@@ -469,6 +513,7 @@ export function buildDeepLearnStarterPrompt(item) {
     isAdHoc
       ? '这是我主动发起的专心学习主题（若涉及当前工作区代码，可先快速只读扫一眼关键实现）。请严格按「先探后讲 + 换景追问」节奏带我一对一闯关：第 1 轮直接输出一个 ```learn-quiz JSON 代码块让我先盲选判断并停下等我回复，暂不要剧透完整解释。'
       : '请严格按「先探后讲 + 换景追问」节奏带我过关：第 1 轮直接输出一个 ```learn-quiz JSON 代码块让我先盲选判断并停下等我回复，暂不要剧透完整解释。',
+    BLIND_QUIZ_GUIDANCE,
   ].filter(Boolean).join('\n')
 }
 
@@ -485,5 +530,6 @@ export function buildSprintStarterPrompt(stations) {
     `本次开启 ${list.length} 站串联考考我（共约 ${list.length * 5} 分钟），逐站按「先探后讲 + 换景追问」过关：`,
     ...lines,
     '请先从第 1 站开始，直接输出一个 ```learn-quiz JSON 代码块让我先盲选判断并停下等我回复，暂不要剧透完整解释；每过一站在调用 learn_checkpoint 后再进入下一站。',
+    BLIND_QUIZ_GUIDANCE,
   ].join('\n')
 }

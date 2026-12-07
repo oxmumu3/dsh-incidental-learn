@@ -9,20 +9,21 @@ import os from 'node:os'
 import path from 'node:path'
 
 const PKG = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-const DIST_DIR = process.env.ILP_DIST_DIR || '/Users/example/Library/Mobile Documents/com~apple~CloudDocs/Agent/output/incidental-learn-v020-2026-11-19/dist'
-const OUT_DIR = process.env.ILP_OUT_DIR || '/Users/example/Library/Mobile Documents/com~apple~CloudDocs/Agent/output/incidental-learn-v020-2026-11-19/rc3-desktop-live'
+const ROOT_DIR = path.resolve(new URL('..', import.meta.url).pathname)
+const DIST_DIR = process.env.ILP_DIST_DIR || path.join(ROOT_DIR, 'dist')
+const OUT_DIR = process.env.ILP_OUT_DIR || path.join(os.tmpdir(), `incidental-learn-cli-gates-${PKG.version}`)
 const TARBALL = path.join(DIST_DIR, `oxmumu3-dsh-incidental-learn-${PKG.version}.tgz`)
 
 const APPS = [
   {
     tag: 'rc2',
     receiptName: 'cli-rc2-receipt.json',
-    appPath: '/Users/example/dsh-dot-scratch/official-dsh-rc2-intake.7DH9RmJP/unpacked/DeepSeek Harness.app',
+    appPath: process.env.ILP_RC2_APP_PATH || '/opt/dsh-test-apps/rc2/DeepSeek Harness.app',
   },
   {
     tag: 'rc3',
     receiptName: 'cli-rc3-receipt.json',
-    appPath: '/Users/example/dsh-finder-scratch/official-rc3-2026-11-13/apps/DeepSeek Harness.app',
+    appPath: process.env.ILP_RC3_APP_PATH || '/opt/dsh-test-apps/rc3/DeepSeek Harness.app',
   },
 ]
 

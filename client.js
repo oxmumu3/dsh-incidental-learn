@@ -69,6 +69,16 @@ const DEFAULT_TRACKS = [
   },
 ]
 
+function sampleQuiz(question, correctKey, choices) {
+  return {
+    question,
+    options: choices.map(([label, feedback], idx) => {
+      const key = 'ABC'[idx]
+      return { key, label, feedback, correct: key === correctKey }
+    }),
+  }
+}
+
 const STARTER_SAMPLE_PACK = {
   tracks: DEFAULT_TRACKS,
   items: [
@@ -84,29 +94,11 @@ const STARTER_SAMPLE_PACK = {
       probe: '如果把 @container (max-width: 580px) { grid-template-columns: 1fr } 写在双列网格之前，390px 下还会变成单列吗？',
       evidenceSummary: '在分屏窄栏场景中独立核对 @container 与基础规则先后顺序，待完成一次跨项目追问。',
       priority: 100,
-      quiz: {
-        question: 'DSH 右侧栏只占 420px，而桌面端窗口宽度有 1440px。为什么这里不能靠 @media (max-width: 600px) 切换单列？',
-        options: [
-          {
-            key: 'A',
-            label: '@media 只看整窗视口，1440px 窗口里它永远不触发',
-            correct: true,
-            feedback: '准确。宿主侧栏与分屏是内部容器变窄，必须由父元素设 container-type: inline-size 并用后置 @container 响应自身可用宽度。',
-          },
-          {
-            key: 'B',
-            label: 'Electron 里的 Chromium 不支持 @media 查询',
-            correct: false,
-            feedback: 'Electron 支持 @media，问题在于 @media 量的是整个窗口尺寸，量不到插件格子的真实宽度。',
-          },
-          {
-            key: 'C',
-            label: '应该改用 CSS overflow-x: auto 硬藏溢出',
-            correct: false,
-            feedback: '横向滚动会把卡片按钮挤出视野，属于掩盖布局崩坏。',
-          },
-        ],
-      },
+      quiz: sampleQuiz('整个窗口 1440px，面板缩到 420px。哪种断点既能覆盖分屏，又能保留宽面板的双列布局？', 'C', [
+        ['用视口媒体查询，把断点提高到 1440px', '同一窗口尺寸下，媒体查询无法区分宽面板和窄面板。'],
+        ['给双列改用 minmax(0, 1fr)，让列宽随面板缩小', '列可以缩窄，但显式的两列仍然存在，内容可能变得拥挤。'],
+        ['让面板成为查询容器，按面板宽度将内部网格切到单列', '面板宽度才是断点依据；同权重时，把覆盖规则放在基础网格之后。'],
+      ]),
     },
     {
       id: 'item-native-dialog-modal',
@@ -120,6 +112,11 @@ const STARTER_SAMPLE_PACK = {
       probe: '为什么不能直接在 dialog 选择器上无条件写 display: flex，同时也不推荐手动给 html 加 overflow: hidden？',
       evidenceSummary: '在顺带私教证据窗与 modern-web-guidance 核验中准确说出 dialog[open] 作用域及 ::backdrop 滚动容器原理。',
       priority: 70,
+      quiz: sampleQuiz('证据窗要用 flex 布局，关闭时保留原生 dialog 行为。如何组织样式？', 'A', [
+        ['只在 dialog[open] 上声明 display: flex，用 showModal() 和 close() 控制弹窗', '布局规则只在打开时生效，关闭时由原生 dialog 自己处理隐藏和焦点。'],
+        ['给 dialog 始终设置 display: flex，用 aria-hidden 同步关闭状态', 'aria-hidden 影响无障碍树，不能代替视觉隐藏。'],
+        ['只在 dialog:modal 上声明 display: flex，所有入口都调用 show()', 'show() 打开的是非模态窗口，匹配不到 :modal。'],
+      ]),
     },
     {
       id: 'item-fence-vs-foldturns',
@@ -133,6 +130,11 @@ const STARTER_SAMPLE_PACK = {
       probe: '什么适合做成正文里的持久学习卡，什么更适合留作后台动作的工具回执？',
       evidenceSummary: '对比过过程区自动折叠和正文自定义围栏的展示差异，能说清两者的边界。',
       priority: 85,
+      quiz: sampleQuiz('用户明天重开旧会话要能直接看到经验卡，同时能检查本轮工具动作。分别把两者放在哪里？', 'B', [
+        ['经验卡和工具回执都放进可折叠的工具输出', '过程区收起后，回看经验卡还需要先找到对应调用。'],
+        ['经验卡用回复正文围栏，工具回执留在工具过程区', '经验和最终回复一起回看，工具过程区仍保留执行细节。'],
+        ['工具回执放正文，经验卡只存在当时的侧栏状态', '重新打开会话时，临时侧栏状态未必能恢复。'],
+      ]),
     },
     {
       id: 'item-atomic-mtime-ledger',
@@ -146,6 +148,11 @@ const STARTER_SAMPLE_PACK = {
       probe: '如果外部命令行刚塞入一条新卡片，桌面端不做 mtimeMs 校验就直接写盘会发生什么？',
       evidenceSummary: '已演练过双进程并发写盘的竞态保护，待在真实多端联动里验证一次。',
       priority: 92,
+      quiz: sampleQuiz('两个进程先后读到同一旧版本，各自新增一条并用临时文件 rename。怎样才能保住两条新增？', 'C', [
+        ['为两个临时文件使用不同名称，再分别 rename', '不同文件名避免临时文件相撞，后一次替换还是可能覆盖先前的新增。'],
+        ['在进程启动时读取最新文件，再把每次写入改成同步调用', '同步调用只阻塞本进程，另一个进程仍可在此期间写入。'],
+        ['协调写入顺序，在持锁期间重读并合并，再原子替换', '持锁范围覆盖读、合并、写；rename 负责切换完整文件，锁负责避免丢更新。'],
+      ]),
     },
     {
       id: 'item-wechat-search-firstscreen',
@@ -159,41 +166,61 @@ const STARTER_SAMPLE_PACK = {
       probe: '面向老读者发长文和面向新用户发卡片，首屏第一眼各自最该放什么？',
       evidenceSummary: '对比大段说明文与三步图文流程卡后，能独立把首屏核心价值收在两秒可读范围内。',
       priority: 65,
+      quiz: sampleQuiz('同一篇流程文章要发给订阅读者，也要做成搜索卡片。搜索卡片的第一屏先交代什么？', 'B', [
+        ['开篇完整的个人经历，再用末句点出流程', '订阅读者可能愿意等故事展开，搜索读者需要先确认当前问题能否解决。'],
+        ['对应的搜索问题，以及读完后能完成的具体动作', '读者能先判断内容是否对题，再决定要不要读步骤。'],
+        ['三步动作的术语清单，把适用条件放到末屏', '知道有哪些步骤还不够，读者也要快速判断这些步骤适不适合自己。'],
+      ]),
     },
   ],
   triage: [
     {
       id: 'cand-draft-guard-lexical',
       trackId: 'track-frontend',
-      title: '点卡片快捷选项自动发送前，必须先检查输入框是否已有未发送草稿',
+      title: '快捷答题如何与原生输入框草稿共存',
       source: 'dsh-chat',
       epistemic: 'inferred',
       why: '用户可能正在输入框写长段话，直接替用户提交会覆盖未发送的心血。',
       rejected: '点击选择题卡片后不检查草稿状态直接覆写并提交。',
       probe: '输入框已有草稿时，点击卡片按钮应该触发哪两步保护？',
       lowValue: false,
+      quiz: sampleQuiz('用户正在写一段草稿，此时从学习卡点了 B。怎样让他能继续写，也能明确决定是否发出 B？', 'B', [
+        ['把 B 拼到现有草稿末尾，一次提交整段内容', '保留了字符，却替用户发送了尚未写完的原始草稿。'],
+        ['保留原草稿，并在卡片提供复制选项或明确替换并发送的操作', '学习卡可以承接答题意图，只有用户明确授权时才会替换草稿。'],
+        ['暂存当前草稿，自动发 B，发出后再恢复草稿', '草稿内容虽恢复，对话上下文已经因为自动发送改变。'],
+      ]),
     },
     {
       id: 'cand-sidebar-right-id-kind',
       trackId: 'track-engineering',
-      title: '插件插槽注册 ID 与按 kind 打开抽屉必须一一对应',
+      title: '点击后右侧栏没有打开，如何定位',
       source: 'superagent-review',
       epistemic: 'verified',
       why: '插槽定义表和侧栏激活接口往往分别按 id 和 kind 索引，混写会在打开侧栏时静音失败。',
       rejected: '凭直觉把槽位 key 与打开参数硬传成同一字符串。',
       probe: '当点击按钮开侧栏没报错却没反应时，最该先查哪两个注册字段？',
       lowValue: false,
+      quiz: sampleQuiz('右栏定义的 id 与 kind 不同。打开动作返回了 tab，但内容区空白，应优先核对什么？', 'C', [
+        ['比较左侧导航项的 id 与右侧 tab 的 kind', '左侧导航项与右侧正文走不同注册链路。'],
+        ['把正文插槽的 key 改成右栏定义的 kind', 'kind 供打开动作定位定义，正文插槽仍然按定义 id 匹配。'],
+        ['确认 openTab 使用定义的 kind，正文插槽 key 使用定义的 id', '打开与渲染分别按 kind 和 id 找同一份定义。'],
+      ]),
     },
     {
       id: 'cand-optional-schema-no-false',
       trackId: 'track-ai',
-      title: '工具可选参数应省略在 required 数组外，避免写 required: false',
+      title: '给模型注册工具时如何声明可选字段',
       source: 'codex',
       epistemic: 'verified',
       why: 'JSON Schema 2020-12 要求 required 是父对象的字符串数组，字段内写 required: false 会让模型工具注册校验失败。',
       rejected: '按旧表单习惯在字段定义对象里写 { type: "string", required: false }。',
       probe: '给大模型暴露一个可选字符串入参时，正确的 Schema 结构怎么写？',
       lowValue: false,
+      quiz: sampleQuiz('工具接受必填 title 和可选字符串 note。哪种声明允许调用方直接省略 note？', 'A', [
+        ['两个字段都定义在 properties，根对象的 required 只列 title', 'required 控制字段是否必须出现，properties 负责字段出现时的类型。'],
+        ['根对象 required 同时列 title 和 note，将 note 的类型设为 string 或 null', '允许 null 仍然要求调用者提供 note。'],
+        ['在 note 的属性对象里加 default: ""，根对象 required 仍然列出两个字段', 'default 是注解，不能让缺失的必填字段通过通用校验。'],
+      ]),
     },
     {
       id: 'cand-prompt-kv-cache',
@@ -205,6 +232,11 @@ const STARTER_SAMPLE_PACK = {
       rejected: '每次对话把用户所有历史盲区拼进 system prompt。',
       probe: '为什么个人积累的卡片越多，系统提示词前缀越不能跟着变长？',
       lowValue: false,
+      quiz: sampleQuiz('每次对话要用同一份规则，最近的卡片摘要会变。如何让公共前缀尽量复用？', 'B', [
+        ['把摘要放在系统规则之前，保持规则正文完全一样', '缓存比较的是连续前缀，前面变化会影响后面的固定规则。'],
+        ['把稳定规则放前面，需要时再通过工具取摘要', '可共享的前缀保持不变，动态内容只在当前回合需要时加载。'],
+        ['每回合把规则和摘要一起重新压缩，保持总字节数相近', '长度接近并不代表开头的 token 连续一致。'],
+      ]),
     },
     {
       id: 'cand-routine-typo-log',
@@ -216,6 +248,11 @@ const STARTER_SAMPLE_PACK = {
       rejected: '保留冗余调试输出。',
       probe: '常规脚本小改需要沉淀进技能账本吗？',
       lowValue: true,
+      quiz: sampleQuiz('一次改动只移除了临时 console.debug。什么新证据会让这件事值得沉淀？', 'C', [
+        ['这次一共删除了十处日志', '数量只反映改动范围，未必产生可迁移经验。'],
+        ['合并后构建测试仍然通过', '通过回归能确认改动安全，仍没有说明可复用的判断。'],
+        ['排查发现日志参数构造会拖慢热路径，并明确了何时应延迟求值', '这形成了有适用条件、可在别的热路径检验的性能取舍。'],
+      ]),
     },
     {
       id: 'cand-rename-readme-heading',
@@ -227,6 +264,11 @@ const STARTER_SAMPLE_PACK = {
       rejected: '混用数字序号与无序列表。',
       probe: '何时应该主动清理此类低价值待分诊条目？',
       lowValue: true,
+      quiz: sampleQuiz('待看列表已快满。一条记录只写了统一 README 标题序号，应怎么处理？', 'A', [
+        ['从待看移除，把格式修改留在提交历史', '提交可供追溯，学习列表可以留给可迁移的判断。'],
+        ['转为已记下，因为它已经执行并提交', '执行完成和有值得记住的经验是两件事。'],
+        ['留到复盘，等它与其他格式修改合并为一条', '合并只能减少条目数，仍需要有具体设计取舍才值得复盘。'],
+      ]),
     },
   ],
 }
@@ -465,6 +507,8 @@ function inferTrackIdFromTopic(text) {
   return 'track-engineering'
 }
 
+const BLIND_QUIZ_GUIDANCE = '代码片段统一用中性标签「写法甲 / 写法乙」；出 A/B/C 三个可信选项，恰有一个正确，轮换正确项位置，干扰项来自真实误区。'
+
 function buildDeepLearnStarterPrompt(item) {
   const safe = item && typeof item === 'object' ? item : {}
   const tierLabel = MASTERY_LABELS[clampTier(safe.masteryTier || 1)]
@@ -478,6 +522,7 @@ function buildDeepLearnStarterPrompt(item) {
     isAdHoc
       ? '这是我主动发起的专心学习主题（若涉及当前工作区代码，可先快速只读扫一眼关键实现）。请严格按「先探后讲 + 换景追问」节奏带我一对一闯关：第 1 轮直接输出一个 ```learn-quiz JSON 代码块让我先盲选判断并停下等我回复，暂不要剧透完整解释。'
       : '请严格按「先探后讲 + 换景追问」节奏带我过关：第 1 轮直接输出一个 ```learn-quiz JSON 代码块让我先盲选判断并停下等我回复，暂不要剧透完整解释。',
+    BLIND_QUIZ_GUIDANCE,
   ].filter(Boolean).join('\n')
 }
 
@@ -494,6 +539,7 @@ function buildSprintStarterPrompt(stations) {
     `本次开启 ${list.length} 站串联考考我（共约 ${list.length * 5} 分钟），逐站按「先探后讲 + 换景追问」过关：`,
     ...lines,
     '请先从第 1 站开始，直接输出一个 ```learn-quiz JSON 代码块让我先盲选判断并停下等我回复，暂不要剧透完整解释；每过一站在调用 learn_checkpoint 后再进入下一站。',
+    BLIND_QUIZ_GUIDANCE,
   ].join('\n')
 }
 
@@ -510,17 +556,19 @@ function buildSprintStarterPrompt(stations) {
 //   - container-type: inline-size with @container rules placed strictly AFTER base grids
 //   - @media (forced-colors: active) system color fallbacks
 
+const ILP_SURFACES = ':where(.ilp-wb,.ilp-fence,.ilp-drawer,.ilp-dialog,.ilp-pill,.ilp-tool)'
+
 const ILP_STYLE_ID = 'dsh-incidental-learn-styles'
 
 const ILP_CSS = [
   // Shared semantic tokens scoped only to plugin roots
   '.ilp-wb,.ilp-fence,.ilp-drawer,.ilp-dialog,.ilp-pill,.ilp-tool{',
-  '  --ilp-bg:var(--dsw-alias-bg-base,#f7f6f2);',
-  '  --ilp-panel:var(--dsw-alias-bg-layer-2,#ffffff);',
-  '  --ilp-sub:var(--dsw-alias-bg-layer-1,#efece4);',
-  '  --ilp-ink:var(--dsw-alias-label-primary,#17191e);',
-  '  --ilp-ink2:var(--dsw-alias-label-secondary,#434955);',
-  '  --ilp-ink3:var(--dsw-alias-label-tertiary,#69707d);',
+  '  --ilp-bg:var(--dsw-alias-bg-base,light-dark(#f7f8fa,#151517));',
+  '  --ilp-panel:var(--dsw-alias-bg-layer-2,light-dark(#fff,#252629));',
+  '  --ilp-sub:var(--dsw-alias-bg-layer-1,light-dark(#f0f1f3,#202124));',
+  '  --ilp-ink:var(--dsw-alias-label-primary,light-dark(#17191e,#eeeef0));',
+  '  --ilp-ink2:var(--dsw-alias-label-secondary,light-dark(#434955,#bec2cc));',
+  '  --ilp-ink3:var(--dsw-alias-label-tertiary,light-dark(#69707d,#9aa0ac));',
   '  --ilp-card-ink:color-mix(in oklab,var(--ilp-ink) 68%,var(--ilp-bg));',
   '  --ilp-card-muted:color-mix(in oklab,var(--ilp-ink) 61%,var(--ilp-bg));',
   '  --ilp-strip-surface:color-mix(in oklab,var(--ilp-sub) 44%,var(--ilp-panel));',
@@ -535,7 +583,6 @@ const ILP_CSS = [
   '  --ilp-run-line:color-mix(in srgb,var(--ilp-run) 32%,var(--ilp-line));',
   '  --ilp-wait:var(--dsw-alias-state-warn-primary,#9a5b00);',
   '  --ilp-wait-bg:color-mix(in srgb,var(--ilp-wait) 11%,transparent);',
-  '  --ilp-wait-soft:color-mix(in oklab,var(--ilp-wait) 8%,var(--ilp-panel));',
   '  --ilp-wait-line:color-mix(in srgb,var(--ilp-wait) 36%,var(--ilp-line));',
   '  --ilp-ok:var(--dsw-alias-state-success-primary,#146c43);',
   '  --ilp-ok-bg:color-mix(in srgb,var(--ilp-ok) 11%,transparent);',
@@ -543,21 +590,16 @@ const ILP_CSS = [
   '  --ilp-ok-line:color-mix(in srgb,var(--ilp-ok) 34%,var(--ilp-line));',
   '  --ilp-bad:var(--dsw-alias-state-error-primary,#b42318);',
   '  --ilp-bad-bg:color-mix(in srgb,var(--ilp-bad) 10%,transparent);',
-  '  --ilp-bad-soft:color-mix(in oklab,var(--ilp-bad) 8%,var(--ilp-panel));',
-  '  --ilp-bad-line:color-mix(in srgb,var(--ilp-bad) 30%,var(--ilp-line));',
-  '  --ilp-seg-empty:color-mix(in srgb,var(--ilp-ink) 14%,transparent);',
-  '  --ilp-sans:var(--dsw-font-family,-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif);',
-  '  --ilp-serif:"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC",Georgia,serif;',
+  '  --ilp-seg-empty:color-mix(in srgb,var(--ilp-ink3) 30%,transparent);',
   '  --ilp-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;',
-  '  --ilp-r-btn:var(--dsw-radius-sm,8px);',
-  '  --ilp-r-sm:var(--dsw-radius-sm,8px);',
-  '  --ilp-r-md:var(--dsw-radius-md,12px);',
-  '  --ilp-r-lg:var(--dsw-radius-lg,16px);',
+  '  --ilp-r-btn:8px;',
+  '  --ilp-r-sm:8px;',
+  '  --ilp-r-md:12px;',
+  '  --ilp-r-lg:16px;',
   '  color-scheme:light dark;',
   '  color:var(--ilp-ink);',
-  '  font-family:var(--ilp-sans);',
-  '  font-size:13.5px;',
-  '  line-height:1.56;',
+  '  font-size:13px;',
+  '  line-height:1.54;',
   '  -webkit-font-smoothing:antialiased;',
   '}',
 
@@ -570,322 +612,289 @@ const ILP_CSS = [
   '.ilp-wb :is(h1,h2,h3){text-wrap:balance}',
   '.ilp-wb :is(p,li){text-wrap:pretty}',
   '.ilp-wb :focus-visible,.ilp-fence :focus-visible,.ilp-drawer :focus-visible,.ilp-dialog :focus-visible,.ilp-pill:focus-visible{outline:2px solid var(--ilp-run);outline-offset:2px}',
-  '@media (prefers-reduced-motion:reduce){:where(.ilp-wb,.ilp-fence,.ilp-drawer,.ilp-dialog) *{transition:none!important;animation:none!important}}',
 
   // Buttons & Badges (two-class / container-scoped so zero-specificity reset never strips padding)
-  '.ilp-wb .ilp-btn,.ilp-dialog .ilp-btn,.ilp-fence .ilp-btn,.ilp-drawer .ilp-btn,.ilp-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-block-size:34px;padding:7px 14px;border-radius:var(--ilp-r-btn);font-size:12.5px;font-weight:500;line-height:1.25;white-space:nowrap;transition:background-color .12s,border-color .12s,opacity .12s}',
-  '.ilp-wb .ilp-btn.sm,.ilp-dialog .ilp-btn.sm,.ilp-fence .ilp-btn.sm,.ilp-drawer .ilp-btn.sm,.ilp-btn.sm{min-block-size:30px;padding:5px 11px;font-size:12px}',
-  '.ilp-wb .ilp-btn.xs,.ilp-dialog .ilp-btn.xs,.ilp-fence .ilp-btn.xs,.ilp-drawer .ilp-btn.xs,.ilp-btn.xs{min-block-size:25px;padding:3px 9px;font-size:11.5px}',
-  '.ilp-btn.solid{background:var(--ilp-pri);color:var(--ilp-on-pri);border:1px solid var(--ilp-pri);font-weight:600}',
-  '.ilp-btn.solid:hover:not(:disabled){opacity:.89}',
-  '.ilp-btn.line{border:1px solid var(--ilp-line2);background:var(--ilp-panel);color:var(--ilp-ink)}',
-  '.ilp-btn.line:hover:not(:disabled){background:var(--ilp-hover)}',
-  '.ilp-btn.soft{background:var(--ilp-sub);border:1px solid var(--ilp-line);color:var(--ilp-ink2)}',
-  '.ilp-btn.soft:hover:not(:disabled){background:var(--ilp-hover);color:var(--ilp-ink)}',
-  '.ilp-btn.ghost{color:var(--ilp-ink2)}',
-  '.ilp-btn.ghost:hover:not(:disabled){background:var(--ilp-hover);color:var(--ilp-ink)}',
-  '.ilp-btn.danger-text{color:var(--ilp-bad)}',
-  '.ilp-btn.danger-text:hover:not(:disabled){background:var(--ilp-bad-bg);color:var(--ilp-bad)}',
-  '.ilp-btn.indigo-line{background:var(--ilp-run-bg);border:1px solid var(--ilp-run-line);color:var(--ilp-run);font-weight:600}',
-  '.ilp-btn.indigo-line:hover:not(:disabled){opacity:.88}',
-  '.ilp-btn:disabled{opacity:.44;cursor:not-allowed}',
+  '.ilp-wb .ilp-btn,.ilp-dialog .ilp-btn,.ilp-fence .ilp-btn,.ilp-drawer .ilp-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-block-size:34px;padding:7px 14px;border-radius:var(--ilp-r-btn);font-size:12.5px;font-weight:500;line-height:1.25;white-space:nowrap}',
+  '.ilp-wb .ilp-btn.sm,.ilp-dialog .ilp-btn.sm,.ilp-fence .ilp-btn.sm,.ilp-drawer .ilp-btn.sm{min-block-size:30px;padding:5px 11px;font-size:12px}',
+  '.ilp-wb .ilp-btn.xs,.ilp-dialog .ilp-btn.xs,.ilp-fence .ilp-btn.xs,.ilp-drawer .ilp-btn.xs{min-block-size:25px;padding:3px 9px;font-size:11.5px}',
+  `${ILP_SURFACES} .ilp-btn.solid{background:var(--ilp-pri);color:var(--ilp-on-pri);border:1px solid var(--ilp-pri);font-weight:600}`,
+  `${ILP_SURFACES} .ilp-btn.solid:hover:not(:disabled){opacity:.89}`,
+  `${ILP_SURFACES} .ilp-btn.line{border:1px solid var(--ilp-line2);background:var(--ilp-panel);color:var(--ilp-ink)}`,
+  `${ILP_SURFACES} .ilp-btn.line:hover:not(:disabled){background:var(--ilp-hover)}`,
+  `${ILP_SURFACES} .ilp-btn.ghost{color:var(--ilp-ink2)}`,
+  `${ILP_SURFACES} .ilp-btn.ghost:hover:not(:disabled){background:var(--ilp-hover);color:var(--ilp-ink)}`,
+  `@media (hover:hover){${ILP_SURFACES} .ilp-btn.ghost.hover-danger:hover:not(:disabled){color:var(--ilp-bad);background:var(--ilp-bad-bg)}}`,
+  `${ILP_SURFACES} .ilp-btn:disabled{opacity:.44;cursor:not-allowed}`,
 
-  '.ilp-tag{display:inline-flex;align-items:center;gap:4px;height:21px;padding:0 8px;border-radius:5px;font-size:11px;font-weight:600;line-height:1;white-space:nowrap;border:1px solid var(--ilp-line);background:var(--ilp-sub);color:var(--ilp-ink2)}',
-  '.ilp-tag.ok{background:var(--ilp-ok-bg);border-color:var(--ilp-ok-line);color:var(--ilp-ok)}',
-  '.ilp-tag.run{background:var(--ilp-run-bg);border-color:var(--ilp-run-line);color:var(--ilp-run)}',
-  '.ilp-tag.wait{background:var(--ilp-wait-bg);border-color:var(--ilp-wait-line);color:var(--ilp-wait)}',
-  '.ilp-tag.outline{background:transparent;border:1px solid var(--ilp-line);color:var(--ilp-ink3)}',
+  `${ILP_SURFACES} .ilp-tag{display:inline-flex;align-items:center;gap:4px;height:21px;padding:0 8px;border-radius:5px;font-size:11.5px;font-weight:600;line-height:1.35;font-variant-numeric:tabular-nums;white-space:nowrap;border:1px solid var(--ilp-line);background:var(--ilp-sub);color:var(--ilp-ink2)}`,
+  `${ILP_SURFACES} .ilp-tag.ok{background:var(--ilp-ok-bg);border-color:var(--ilp-ok-line);color:var(--ilp-ok)}`,
+  `${ILP_SURFACES} .ilp-tag.run{background:var(--ilp-run-bg);border-color:var(--ilp-run-line);color:var(--ilp-run)}`,
+  `${ILP_SURFACES} .ilp-tag.wait{background:var(--ilp-wait-bg);border-color:var(--ilp-wait-line);color:var(--ilp-wait)}`,
+  `${ILP_SURFACES} .ilp-tag.outline{background:transparent;border:1px solid var(--ilp-line);color:var(--ilp-ink3)}`,
+  `${ILP_SURFACES} .ilp-tag.priority{color:var(--ilp-run);background:transparent;border-color:var(--ilp-run-line)}`,
 
   // 4-segment behavioral mastery meter (supports both tier 0 unread and tiers 1..4)
-  '.ilp-meter{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap}',
-  '.ilp-bars{display:inline-flex;align-items:center;gap:3px}',
-  '.ilp-bars span{width:12px;height:5px;border-radius:999px;background:var(--ilp-seg-empty)}',
-  '.ilp-scene .ilp-bars{gap:2.5px}',
-  '.ilp-scene .ilp-bars span{width:9px;height:4px}',
-  '.ilp-meter[data-tier="1"] .ilp-bars span:nth-child(-n+1){background:var(--ilp-run)}',
-  '.ilp-meter[data-tier="2"] .ilp-bars span:nth-child(-n+2){background:var(--ilp-run)}',
-  '.ilp-meter[data-tier="3"] .ilp-bars span:nth-child(-n+3){background:var(--ilp-ok)}',
-  '.ilp-meter[data-tier="4"] .ilp-bars span:nth-child(-n+4){background:var(--ilp-ok)}',
-  '.ilp-meter-label{font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ilp-ink2)}',
-  '.ilp-scene .ilp-meter-label{font-size:9.5px}',
-  '.ilp-meter[data-tier="0"] .ilp-meter-label{color:var(--ilp-wait)}',
-  '.ilp-meter[data-tier="1"] .ilp-meter-label,.ilp-meter[data-tier="2"] .ilp-meter-label{color:var(--ilp-run)}',
-  '.ilp-meter[data-tier="3"] .ilp-meter-label,.ilp-meter[data-tier="4"] .ilp-meter-label{color:var(--ilp-ok)}',
+  `${ILP_SURFACES} .ilp-meter{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap}`,
+  `${ILP_SURFACES} .ilp-bars{display:inline-flex;align-items:center;gap:3px}`,
+  `${ILP_SURFACES} .ilp-bars span{width:12px;height:5px;border-radius:999px;background:var(--ilp-seg-empty)}`,
+  `${ILP_SURFACES} .ilp-scene .ilp-bars{gap:2.5px}`,
+  `${ILP_SURFACES} .ilp-scene .ilp-bars span{width:9px;height:4px}`,
+  `${ILP_SURFACES} .ilp-meter[data-tier="1"] .ilp-bars span:nth-child(-n+1){background:var(--ilp-run)}`,
+  `${ILP_SURFACES} .ilp-meter[data-tier="2"] .ilp-bars span:nth-child(-n+2){background:var(--ilp-run)}`,
+  `${ILP_SURFACES} .ilp-meter[data-tier="3"] .ilp-bars span:nth-child(-n+3){background:var(--ilp-run)}`,
+  `${ILP_SURFACES} .ilp-meter[data-tier="4"] .ilp-bars span:nth-child(-n+4){background:var(--ilp-ok)}`,
+  `${ILP_SURFACES} .ilp-meter-label{font-size:11.5px;line-height:1.35;font-weight:600;font-variant-numeric:tabular-nums}`,
+  `${ILP_SURFACES} .ilp-scene .ilp-meter-label{font-size:9.5px}`,
+  `${ILP_SURFACES} .ilp-meter[data-tier="0"] .ilp-meter-label{color:var(--ilp-ink3)}`,
+  `${ILP_SURFACES} .ilp-meter[data-tier="1"] .ilp-meter-label,${ILP_SURFACES} .ilp-meter[data-tier="2"] .ilp-meter-label,${ILP_SURFACES} .ilp-meter[data-tier="3"] .ilp-meter-label{color:var(--ilp-run)}`,
+  `${ILP_SURFACES} .ilp-meter[data-tier="4"] .ilp-meter-label{color:var(--ilp-ok)}`,
 
   // Main Workbench container (scrolls inside flex layout, NEVER position:absolute inset:0)
   '.ilp-wb{flex:1 1 0;height:100%;min-height:0;min-width:0;width:100%;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable;background:var(--ilp-bg);container-type:inline-size;container-name:ilpwb}',
-  '.ilp-wb-inner{max-width:920px;width:100%;margin:0 auto;padding:24px 28px 68px;display:flex;flex-direction:column;gap:18px;min-width:0}',
-  '.ilp-header{display:flex;flex-direction:column;gap:4px;min-width:0}',
-  '.ilp-toprow{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px;min-height:26px;min-width:0}',
-  '.ilp-eyebrow{font-size:11.5px;font-weight:600;letter-spacing:.03em;color:var(--ilp-ink3)}',
-  '.ilp-title-row{display:flex;align-items:baseline;justify-content:flex-start;flex-wrap:wrap;gap:6px 14px;min-width:0}',
-  '.ilp-h1{font:700 24px/1.24 var(--ilp-sans);letter-spacing:-.02em;color:var(--ilp-ink)}',
-  '.ilp-summary{font-size:12.5px;color:var(--ilp-ink2);font-variant-numeric:tabular-nums}',
-  '.ilp-header-acts{display:flex;align-items:center;flex-wrap:wrap;gap:6px}',
-  '.ilp-preview-banner{border-radius:var(--ilp-r-md);border:1px solid var(--ilp-wait-line);background:var(--ilp-wait-bg);padding:9px 14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;font-size:12.5px;color:var(--ilp-ink)}',
+  ':where(.ilp-wb) .ilp-wb-inner{max-width:880px;width:100%;margin:0 auto;padding:28px 32px 72px;display:flex;flex-direction:column;gap:20px;min-width:0}',
+  ':where(.ilp-wb) .ilp-header{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;min-width:0}',
+  ':where(.ilp-wb) .ilp-toprow{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px;min-height:26px;min-width:0}',
+  `${ILP_SURFACES} .ilp-eyebrow{font-size:11.5px;font-weight:600;line-height:1.35;color:var(--ilp-ink3)}`,
+  ':where(.ilp-wb) .ilp-title-row{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 16px;min-width:0}',
+  ':where(.ilp-wb) .ilp-h1{font-size:22px;line-height:1.28;font-weight:650;letter-spacing:-.02em;color:var(--ilp-ink)}',
+  `${ILP_SURFACES} .ilp-summary{font-size:13px;line-height:1.54;color:var(--ilp-ink2);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}`,
+  ':where(.ilp-wb) .ilp-header-acts{display:flex;align-items:center;flex-wrap:wrap;gap:4px}',
+  ':where(.ilp-wb) .ilp-preview-banner{border-radius:var(--ilp-r-md);border:1px solid var(--ilp-line);background:var(--ilp-panel);padding:9px 14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;font-size:13px;color:var(--ilp-ink2);overflow-wrap:anywhere}',
 
   // Unified Top 1-on-1 Study Intent Box (always accessible at top across 0/0 and non-empty states)
-  '.ilp-intent-box{border-radius:var(--ilp-r-lg);border:1px solid var(--ilp-line2);background:var(--ilp-panel);padding:15px 16px 13px;display:flex;flex-direction:column;gap:10px;min-width:0}',
-  '.ilp-intent-top{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;min-width:0}',
-  '.ilp-intent-label{font-size:14px;font-weight:600;color:var(--ilp-ink)}',
-  '.ilp-intent-hint{font-size:12px;color:var(--ilp-ink3);overflow-wrap:anywhere}',
-  '.ilp-intent-main{display:flex;align-items:center;gap:8px;padding:5px 5px 5px 12px;border-radius:var(--ilp-r-md);border:1px solid var(--ilp-line2);background:var(--ilp-bg);min-width:0}',
-  '.ilp-intent-main:focus-within{border-color:var(--ilp-run)}',
-  '.ilp-intent-input{flex:1 1 0%;min-width:0;min-block-size:36px;border:0;background:transparent;font-size:13.5px;line-height:1.4;color:var(--ilp-ink);outline:none}',
-  '.ilp-intent-input::placeholder{color:var(--ilp-ink3)}',
-  '.ilp-intent-controls{display:flex;align-items:center;gap:6px;flex:none}',
-  '.ilp-ws-pill{max-inline-size:168px;min-block-size:34px;padding:4px 9px;border-radius:8px;border:1px solid var(--ilp-line);background:var(--ilp-panel);font-size:12px;color:var(--ilp-ink2)}',
-  '.ilp-chip-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}',
-  '.ilp-wb .ilp-chip{display:inline-flex;align-items:center;min-block-size:25px;padding:3px 10px;border-radius:999px;border:1px solid var(--ilp-line);background:var(--ilp-bg);font-size:12px;line-height:1.3;color:var(--ilp-ink2)}',
+  ':where(.ilp-wb) .ilp-direct-island{display:flex;flex-direction:column;gap:8px;min-width:0}',
+  ':where(.ilp-wb) .ilp-intent-main{display:flex;align-items:center;gap:8px;padding:5px 6px 5px 14px;border-radius:var(--ilp-r-md);border:1px solid var(--ilp-line2);background:var(--ilp-panel);box-shadow:0 1px 2px rgba(0,0,0,.03);min-width:0}',
+  ':where(.ilp-wb) .ilp-intent-main:focus-within{border-color:var(--ilp-run)}',
+  ':where(.ilp-wb) .ilp-intent-input{flex:1 1 0%;min-width:0;min-block-size:36px;border:0;background:transparent;font-size:13px;line-height:1.54;color:var(--ilp-ink);outline:none}',
+  ':where(.ilp-wb) .ilp-intent-input::placeholder{color:var(--ilp-ink3)}',
+  ':where(.ilp-wb) .ilp-intent-controls{display:flex;align-items:center;gap:6px;flex:none}',
+  ':where(.ilp-wb) .ilp-ws-pill{max-inline-size:168px;min-block-size:34px;padding:4px 9px;border-radius:8px;border:1px solid var(--ilp-line);background:var(--ilp-panel);font-size:12px;color:var(--ilp-ink2)}',
+  ':where(.ilp-wb) .ilp-chip-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}',
+  ':where(.ilp-wb) .ilp-chip-prefix{font-size:11.5px;line-height:1.35;color:var(--ilp-ink3);padding-inline:2px}',
+  '.ilp-wb .ilp-chip{display:inline-flex;align-items:center;min-block-size:25px;padding:3px 10px;border-radius:999px;border:1px solid var(--ilp-line);background:var(--ilp-bg);font-size:11.5px;line-height:1.35;color:var(--ilp-ink2)}',
   '@media (hover:hover){.ilp-wb .ilp-chip:hover:not(:disabled){border-color:var(--ilp-line2);background:var(--ilp-sub);color:var(--ilp-ink)}}',
 
   // Visual 3-Step Storyboard + Principle Guide (unboxed on 0/0 empty, softly boxed when reopened)
-  '.ilp-guide-stack{display:flex;flex-direction:column;gap:16px;min-width:0}',
-  '.ilp-guide-stack[data-guide-mode="accumulated"]{border-radius:var(--ilp-r-lg);border:1px solid var(--ilp-line2);background:color-mix(in oklab,var(--ilp-sub) 55%,var(--ilp-panel));padding:18px 20px}',
+  ':where(.ilp-wb) .ilp-guide-stack{display:flex;flex-direction:column;gap:16px;min-width:0}',
+  ':where(.ilp-wb) .ilp-guide-stack[data-guide-mode="accumulated"]{border-radius:var(--ilp-r-lg);border:1px solid var(--ilp-line2);background:color-mix(in oklab,var(--ilp-sub) 55%,var(--ilp-panel));padding:18px 20px}',
 
-  '.ilp-hero{display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-width:0}',
-  '.ilp-hero-top{width:100%;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;min-width:0}',
-  '.ilp-hero-kicker{font-size:12px;font-weight:600;color:var(--ilp-run)}',
-  '.ilp-hero-lead{font-size:clamp(18.5px,2.2vw,20px);line-height:1.34;font-weight:700;letter-spacing:-.015em;color:var(--ilp-ink);max-width:700px}',
-  '.ilp-hero-sub{font-size:13.5px;line-height:1.52;color:var(--ilp-ink2);max-width:700px}',
-  '.ilp-onb-cta{margin-top:4px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}',
+  ':where(.ilp-wb) .ilp-hero{display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-width:0}',
+  ':where(.ilp-wb) .ilp-hero-top{width:100%;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;min-width:0}',
+  ':where(.ilp-wb) .ilp-hero-kicker{font-size:11.5px;line-height:1.35;font-weight:600;color:var(--ilp-ink3)}',
+  ':where(.ilp-wb) .ilp-hero-lead{font-size:17px;line-height:1.4;font-weight:650;letter-spacing:-.012em;color:var(--ilp-ink);max-width:700px}',
+  ':where(.ilp-wb) .ilp-hero-sub{font-size:13px;line-height:1.54;color:var(--ilp-ink2);max-width:700px}',
+  ':where(.ilp-wb) .ilp-onb-cta{margin-top:4px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-inline-size:100%}',
+  ':where(.ilp-wb) .ilp-onb-cta .ilp-btn{min-inline-size:0;max-inline-size:100%;white-space:normal}',
+  ':where(.ilp-wb) .ilp-onb-cta svg{flex:none}',
 
   // Connected 3-Step Visual Storyboard (subgrid + explicit preceding fallback)
-  '.ilp-story-grid{display:grid;grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr) 24px minmax(0,1fr);grid-template-rows:138px auto 1fr;column-gap:6px;row-gap:8px;align-items:stretch;min-width:0}',
-  '.ilp-onb-step{border-radius:var(--ilp-r-lg);border:1px solid var(--ilp-line2);background:var(--ilp-panel);padding:13px;display:grid;grid-row:1 / 4;grid-template-rows:138px auto 1fr;grid-template-rows:subgrid;gap:8px;min-width:0}',
-  '.ilp-step-col-1{grid-column:1}',
-  '.ilp-conn-col-1{grid-column:2;grid-row:1}',
-  '.ilp-step-col-2{grid-column:3}',
-  '.ilp-conn-col-2{grid-column:4;grid-row:1}',
-  '.ilp-step-col-3{grid-column:5}',
-  '.ilp-step-connector{align-self:center;justify-self:center;display:flex;align-items:center;justify-content:center}',
-  '.ilp-conn-badge{width:24px;height:24px;border-radius:999px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);color:var(--ilp-ink3);display:inline-flex;align-items:center;justify-content:center}',
-  '.ilp-scene{border-radius:10px;border:1px solid var(--ilp-line);background:var(--ilp-bg);padding:9px 10px;display:flex;flex-direction:column;justify-content:space-between;gap:6px;min-width:0;overflow:hidden}',
-  '.ilp-step-head{display:flex;flex-direction:column;gap:2px;min-width:0}',
-  '.ilp-onb-num{font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--ilp-ink3)}',
-  '.ilp-onb-step-h{font-size:14px;font-weight:700;line-height:1.32;color:var(--ilp-ink)}',
-  '.ilp-onb-step-p{font-size:12.5px;line-height:1.48;color:var(--ilp-ink2)}',
+  ':where(.ilp-wb) .ilp-story-grid{display:grid;grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr) 24px minmax(0,1fr);grid-template-rows:138px auto 1fr;column-gap:6px;row-gap:8px;align-items:stretch;min-width:0}',
+  ':where(.ilp-wb) .ilp-onb-step{border-radius:var(--ilp-r-lg);border:1px solid var(--ilp-line2);background:var(--ilp-panel);padding:13px;display:grid;grid-row:1 / 4;grid-template-rows:138px auto 1fr;grid-template-rows:subgrid;gap:8px;min-width:0}',
+  ':where(.ilp-wb) .ilp-step-col-1{grid-column:1}',
+  ':where(.ilp-wb) .ilp-conn-col-1{grid-column:2;grid-row:1}',
+  ':where(.ilp-wb) .ilp-step-col-2{grid-column:3}',
+  ':where(.ilp-wb) .ilp-conn-col-2{grid-column:4;grid-row:1}',
+  ':where(.ilp-wb) .ilp-step-col-3{grid-column:5}',
+  ':where(.ilp-wb) .ilp-step-connector{align-self:center;justify-self:center;display:flex;align-items:center;justify-content:center}',
+  ':where(.ilp-wb) .ilp-conn-badge{width:24px;height:24px;border-radius:999px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);color:var(--ilp-ink3);display:inline-flex;align-items:center;justify-content:center}',
+  ':where(.ilp-wb) .ilp-scene{border-radius:10px;border:1px solid var(--ilp-line);background:var(--ilp-bg);padding:9px 10px;display:flex;flex-direction:column;justify-content:space-between;gap:6px;min-width:0;overflow:hidden}',
+  ':where(.ilp-wb) .ilp-step-head{display:flex;flex-direction:column;gap:2px;min-width:0}',
+  ':where(.ilp-wb) .ilp-onb-num{font-size:11.5px;line-height:1.35;font-variant-numeric:tabular-nums;font-weight:600;color:var(--ilp-ink3)}',
+  ':where(.ilp-wb) .ilp-onb-step-h{font-size:14px;font-weight:600;line-height:1.42;color:var(--ilp-ink)}',
+  ':where(.ilp-wb) .ilp-onb-step-p{font-size:13px;line-height:1.54;color:var(--ilp-ink2)}',
 
   // Step 01 Wireframe
-  '.ilp-wf-user{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0}',
-  '.ilp-wf-u-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:6px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);font-size:10px;font-weight:500;color:var(--ilp-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}',
-  '.ilp-wf-dot-role{width:13px;height:13px;border-radius:999px;border:1px solid var(--ilp-line2);background:var(--ilp-sub);font-size:8.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;color:var(--ilp-ink2);flex:none}',
-  '.ilp-wf-quiet{font-size:9.5px;color:var(--ilp-ink3);white-space:nowrap;flex:none}',
-  '.ilp-wf-card{border-radius:7px;border:1px solid var(--ilp-run-line);background:var(--ilp-run-bg);padding:7px 8px;display:flex;flex-direction:column;gap:5px}',
-  '.ilp-wf-card-head{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:10px;font-weight:600;color:var(--ilp-run)}',
-  '.ilp-wf-lines{display:flex;flex-direction:column;gap:3px}',
-  '.ilp-wf-skel{height:4px;border-radius:2px;background:color-mix(in oklab,var(--ilp-run) 24%,var(--ilp-line2))}',
-  '.ilp-wf-skel.w82{width:84%}',
-  '.ilp-wf-skel.w62{width:62%}',
-  '.ilp-wf-btn-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}',
-  '.ilp-wf-mini-btn{height:15px;border-radius:4px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);font-size:9px;font-weight:500;color:var(--ilp-ink2);display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden;padding-inline:2px}',
+  ':where(.ilp-wb) .ilp-wf-user{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0}',
+  ':where(.ilp-wb) .ilp-wf-u-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:6px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);font-size:10px;font-weight:500;color:var(--ilp-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}',
+  ':where(.ilp-wb) .ilp-wf-dot-role{width:13px;height:13px;border-radius:999px;border:1px solid var(--ilp-line2);background:var(--ilp-sub);font-size:8.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;color:var(--ilp-ink2);flex:none}',
+  ':where(.ilp-wb) .ilp-wf-quiet{font-size:9.5px;color:var(--ilp-ink3);white-space:nowrap;flex:none}',
+  ':where(.ilp-wb) .ilp-wf-card{border-radius:7px;border:1px solid var(--ilp-run-line);background:var(--ilp-run-bg);padding:7px 8px;display:flex;flex-direction:column;gap:5px}',
+  ':where(.ilp-wb) .ilp-wf-card-head{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:10px;font-weight:600;color:var(--ilp-run)}',
+  ':where(.ilp-wb) .ilp-wf-lines{display:flex;flex-direction:column;gap:3px}',
+  ':where(.ilp-wb) .ilp-wf-skel{height:4px;border-radius:2px;background:color-mix(in oklab,var(--ilp-run) 24%,var(--ilp-line2))}',
+  ':where(.ilp-wb) .ilp-wf-skel.w82{width:84%}',
+  ':where(.ilp-wb) .ilp-wf-skel.w62{width:62%}',
+  ':where(.ilp-wb) .ilp-wf-btn-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}',
+  ':where(.ilp-wb) .ilp-wf-mini-btn{height:15px;border-radius:4px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);font-size:9px;font-weight:500;color:var(--ilp-ink2);display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden;padding-inline:2px}',
 
   // Step 02 Wireframe: Bezier fork
-  '.ilp-branch-diag{flex:1;display:flex;align-items:center;gap:2px;min-width:0}',
-  '.ilp-branch-in{flex:none;padding:5px 6px;border-radius:7px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);display:flex;flex-direction:column;align-items:center;gap:3px}',
-  '.ilp-branch-in-k{font-size:9.5px;font-weight:600;color:var(--ilp-ink2);white-space:nowrap}',
-  '.ilp-branch-dots{display:flex;gap:2.5px}',
-  '.ilp-branch-dots span{width:8px;height:4px;border-radius:2px;border:1px solid var(--ilp-line2);background:var(--ilp-sub)}',
-  '.ilp-branch-svg{flex:none;display:block}',
-  '.ilp-branch-outs{flex:1 1 0;min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:7px}',
-  '.ilp-branch-pill{padding:4px 7px;border-radius:7px;border:1px solid var(--ilp-run-line);background:var(--ilp-run-bg);display:flex;flex-direction:column;gap:1px;min-width:0}',
-  '.ilp-branch-pill b{font-size:10px;font-weight:600;color:var(--ilp-run);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-  '.ilp-branch-pill span{font-size:9px;color:var(--ilp-ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-  '.ilp-branch-pill.is-idle{border-color:var(--ilp-wait-line);background:var(--ilp-wait-bg)}',
-  '.ilp-branch-pill.is-idle b{color:var(--ilp-wait)}',
+  ':where(.ilp-wb) .ilp-branch-diag{flex:1;display:flex;align-items:center;gap:2px;min-width:0}',
+  ':where(.ilp-wb) .ilp-branch-in{flex:none;padding:5px 6px;border-radius:7px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);display:flex;flex-direction:column;align-items:center;gap:3px}',
+  ':where(.ilp-wb) .ilp-branch-in-k{font-size:9.5px;font-weight:600;color:var(--ilp-ink2);white-space:nowrap}',
+  ':where(.ilp-wb) .ilp-branch-dots{display:flex;gap:2.5px}',
+  ':where(.ilp-wb) .ilp-branch-dots span{width:8px;height:4px;border-radius:2px;border:1px solid var(--ilp-line2);background:var(--ilp-sub)}',
+  ':where(.ilp-wb) .ilp-branch-svg{flex:none;display:block}',
+  ':where(.ilp-wb) .ilp-branch-outs{flex:1 1 0;min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:7px}',
+  ':where(.ilp-wb) .ilp-branch-pill{padding:4px 7px;border-radius:7px;border:1px solid var(--ilp-run-line);background:var(--ilp-run-bg);display:flex;flex-direction:column;gap:1px;min-width:0}',
+  ':where(.ilp-wb) .ilp-branch-pill b{font-size:10px;font-weight:600;color:var(--ilp-run);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+  ':where(.ilp-wb) .ilp-branch-pill span{font-size:9px;color:var(--ilp-ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+  ':where(.ilp-wb) .ilp-branch-pill.is-idle{border-color:var(--ilp-line);background:var(--ilp-sub)}',
+  ':where(.ilp-wb) .ilp-branch-pill.is-idle b{color:var(--ilp-ink2)}',
 
   // Step 03 Wireframe: Multi-source funnel
-  '.ilp-source-badge{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:500;padding:2px 6px;border-radius:5px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);color:var(--ilp-ink2);white-space:nowrap}',
-  '.ilp-source-badge.is-local{border-color:var(--ilp-run-line);background:var(--ilp-run-bg);color:var(--ilp-run)}',
-  '.ilp-source-dot{width:5px;height:5px;border-radius:999px;background:currentColor;flex:none}',
-  '.ilp-funnel-sources{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0}',
-  '.ilp-funnel-svg{width:100%;height:18px;display:block;color:var(--ilp-line2)}',
-  '.ilp-delta-track{border-radius:7px;border:1px solid var(--ilp-line);background:var(--ilp-panel);padding:6px 8px;display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}',
-  '.ilp-delta-node{display:flex;flex-direction:column;gap:2px;min-width:0}',
-  '.ilp-delta-tag{font-size:9.5px;font-weight:600;white-space:nowrap}',
-  '.ilp-delta-tag.wait{color:var(--ilp-wait)}',
-  '.ilp-delta-tag.ok{color:var(--ilp-ok)}',
-  '.ilp-delta-mid{display:flex;flex-direction:column;align-items:center;gap:1px;font-size:9px;font-weight:500;color:var(--ilp-ink3);white-space:nowrap}',
-
-  // Native <details> Card Button Simulator + role="toolbar"
-  '.ilp-sim-disclosure{border-radius:var(--ilp-r-lg);border:1px solid var(--ilp-line2);background:var(--ilp-panel);min-width:0}',
-  '.ilp-sim-summary{list-style:none;padding:11px 15px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;cursor:pointer;border-radius:var(--ilp-r-lg);color:var(--ilp-ink);user-select:none}',
-  '.ilp-sim-summary::-webkit-details-marker{display:none}',
-  '@media (hover:hover){.ilp-sim-summary:hover{background:var(--ilp-hover)}}',
-  '.ilp-sim-summary-left{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--ilp-ink)}',
-  '.ilp-summary-chevron{flex:none;transition:transform .18s ease}',
-  '.ilp-sim-disclosure[open] .ilp-summary-chevron{transform:rotate(90deg)}',
-  '.ilp-sim-disclosure::details-content{interpolate-size:allow-keywords;overflow:clip;contain:layout}',
-  '.ilp-sim-disclosure:not([open])::details-content{block-size:0}',
-  '@media (prefers-reduced-motion:no-preference){.ilp-sim-disclosure::details-content{transition:block-size .24s ease,content-visibility .24s allow-discrete,display .24s allow-discrete}}',
-  '.ilp-sim-body{border-top:1px solid var(--ilp-line);padding:14px 16px 16px;display:flex;flex-direction:column;gap:12px;min-width:0}',
-  '.ilp-sim-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}',
-  '.ilp-sim-group{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px}',
-  '.ilp-sim-sep{width:1px;height:20px;border-left:1px solid var(--ilp-line2);margin:0 2px;flex:none}',
-  '.ilp-wb .ilp-sim-btn,.ilp-sim-btn{display:inline-flex;align-items:center;gap:5px;padding:6px 11px;border-radius:var(--ilp-r-btn);border:1px solid var(--ilp-line2);background:var(--ilp-panel);color:var(--ilp-ink2);font-size:12px;font-weight:500;white-space:nowrap}',
-  '@media (hover:hover){.ilp-sim-btn:hover{background:var(--ilp-hover);color:var(--ilp-ink)}}',
-  '.ilp-sim-check{display:none;flex:none}',
-  '.ilp-sim-btn[aria-pressed="true"]{border-color:var(--ilp-run);background:var(--ilp-run-bg);color:var(--ilp-run);font-weight:600}',
-  '.ilp-sim-btn.is-idle[aria-pressed="true"]{border-color:var(--ilp-wait);background:var(--ilp-wait-bg);color:var(--ilp-wait)}',
-  '.ilp-sim-btn[aria-pressed="true"] .ilp-sim-check{display:inline-block}',
-  '.ilp-sim-stage{display:flex;flex-direction:column;gap:10px;min-width:0}',
-  '.ilp-sim-mini-grid{display:grid;grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr);gap:8px;align-items:stretch;min-width:0}',
-  '.ilp-sim-arrow{align-self:center;justify-self:center;color:var(--ilp-ink3)}',
-  '.ilp-mini-win{border-radius:10px;border:1px solid var(--ilp-line2);background:var(--ilp-bg);overflow:hidden;display:flex;flex-direction:column;min-width:0}',
-  '.ilp-mini-win-bar{padding:7px 11px;border-bottom:1px solid var(--ilp-line);background:var(--ilp-sub);display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;font-weight:600;color:var(--ilp-ink2)}',
-  '.ilp-mini-win-body{padding:10px 12px;display:flex;flex-direction:column;gap:7px;font-size:12px;min-width:0}',
-  '.ilp-mini-prose{padding-left:8px;border-left:2px solid var(--ilp-line2);font-size:11.5px;color:var(--ilp-ink2)}',
-  '.ilp-mini-embed{border-radius:8px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);padding:8px 10px;display:flex;flex-direction:column;gap:5px;min-width:0}',
-  '.ilp-mini-embed-title{font-size:12px;font-weight:600;color:var(--ilp-ink)}',
-  '.ilp-mini-embed-pills{display:flex;flex-wrap:wrap;gap:5px}',
-  '.ilp-mini-pill{font-size:10.5px;font-weight:500;padding:2px 7px;border-radius:5px;border:1px solid var(--ilp-line2);background:var(--ilp-bg);color:var(--ilp-ink2)}',
-  '.ilp-mini-pill.is-hi{border-color:var(--ilp-run-line);background:var(--ilp-run-bg);color:var(--ilp-run);font-weight:600}',
-  '.ilp-mini-collapsed{border-radius:7px;border:1px dashed var(--ilp-line2);background:var(--ilp-panel);padding:6px 10px;font-size:11.5px;color:var(--ilp-ink3);display:flex;align-items:center;justify-content:space-between;gap:8px}',
-  '.ilp-sim-takeaway{font-size:12px;color:var(--ilp-ink2);padding:8px 11px;border-radius:8px;border:1px solid var(--ilp-line);background:var(--ilp-sub)}',
-
-  // Plan A Spotlight Hero Card
-  '.ilp-spotlight{border-radius:var(--ilp-r-lg);border:1px solid var(--ilp-run-line);background:var(--ilp-run-soft);padding:16px 18px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 18px;align-items:center;min-width:0}',
-  '.ilp-spot-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;font-size:12px;color:var(--ilp-run);font-weight:600}',
-  '.ilp-spot-title{margin:5px 0 3px;font-size:16.5px;font-weight:700;line-height:1.35;color:var(--ilp-ink);overflow-wrap:anywhere}',
-  '.ilp-spot-why{font-size:13px;color:var(--ilp-ink2);overflow-wrap:anywhere}',
-  '.ilp-spot-acts{display:flex;flex-direction:column;gap:7px;min-width:146px}',
+  ':where(.ilp-wb) .ilp-source-badge{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:500;padding:2px 6px;border-radius:5px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);color:var(--ilp-ink2);white-space:nowrap}',
+  ':where(.ilp-wb) .ilp-source-badge.is-local{border-color:var(--ilp-run-line);background:var(--ilp-run-bg);color:var(--ilp-run)}',
+  ':where(.ilp-wb) .ilp-source-dot{width:5px;height:5px;border-radius:999px;background:currentColor;flex:none}',
+  ':where(.ilp-wb) .ilp-funnel-sources{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0}',
+  ':where(.ilp-wb) .ilp-funnel-svg{width:100%;height:18px;display:block;color:var(--ilp-line2)}',
+  ':where(.ilp-wb) .ilp-delta-track{border-radius:7px;border:1px solid var(--ilp-line);background:var(--ilp-panel);padding:6px 8px;display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}',
+  ':where(.ilp-wb) .ilp-delta-node{display:flex;flex-direction:column;gap:2px;min-width:0}',
+  ':where(.ilp-wb) .ilp-delta-mid{display:flex;flex-direction:column;align-items:center;gap:1px;font-size:9px;font-weight:500;color:var(--ilp-ink3);white-space:nowrap}',
 
   // Unified Plan A Toolbar & Filter Pills
-  '.ilp-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;min-width:0}',
-  '.ilp-filter-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}',
-  '.ilp-wb .ilp-filter-pill{display:inline-flex;align-items:center;gap:5px;min-block-size:29px;padding:4px 11px;border-radius:999px;border:1px solid var(--ilp-line);background:var(--ilp-panel);font-size:12px;color:var(--ilp-ink2);font-variant-numeric:tabular-nums;white-space:nowrap}',
+  ':where(.ilp-wb) .ilp-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;min-width:0}',
+  ':where(.ilp-wb) .ilp-filter-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}',
+  '.ilp-wb .ilp-filter-pill{display:inline-flex;align-items:center;gap:5px;min-block-size:28px;padding:4px 9px;border-radius:999px;border:1px solid var(--ilp-line);background:var(--ilp-panel);font-size:11.5px;line-height:1.35;color:var(--ilp-ink2);font-variant-numeric:tabular-nums;white-space:nowrap}',
   '@media (hover:hover){.ilp-wb .ilp-filter-pill:hover{background:var(--ilp-hover);color:var(--ilp-ink)}}',
   '.ilp-wb .ilp-filter-pill[aria-pressed="true"]{border-color:var(--ilp-pri);background:var(--ilp-pri);color:var(--ilp-on-pri);font-weight:600}',
-  '.ilp-amber-dot{width:7px;height:7px;border-radius:50%;background:var(--ilp-wait);flex:none}',
-  '.ilp-toolbar-acts{display:flex;align-items:center;flex-wrap:wrap;gap:6px}',
+  ':where(.ilp-wb) .ilp-toolbar-acts{display:flex;align-items:center;flex-wrap:wrap;gap:6px}',
+  ':where(.ilp-wb) .ilp-track-select{min-block-size:28px;min-inline-size:0;max-inline-size:100%;padding:3px 8px;border-radius:var(--ilp-r-sm);border:1px solid var(--ilp-line);background:var(--ilp-panel);color:var(--ilp-ink2);font-size:11.5px;line-height:1.35;font-variant-numeric:tabular-nums}',
 
   // Plan A Unified Single Sheet + Layer 3 Overflow Bar + Uniform 3-col Scan Rows
-  '.ilp-sheet{border-radius:var(--ilp-r-lg);border:1px solid var(--ilp-line2);background:var(--ilp-panel);overflow:hidden;min-width:0}',
-  '.ilp-sheet-head{padding:11px 16px;border-block-end:1px solid var(--ilp-line);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;background:color-mix(in oklab,var(--ilp-sub) 45%,var(--ilp-panel))}',
-  '.ilp-sheet-title{font-size:12.5px;font-weight:600;color:var(--ilp-ink2)}',
-  '.ilp-guard-pill{font-size:11.5px;font-weight:600;color:var(--ilp-ok);background:var(--ilp-ok-bg);border:1px solid var(--ilp-ok-line);padding:2px 8px;border-radius:6px;white-space:nowrap}',
-  '.ilp-track-pills{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:9px 16px;border-block-end:1px solid var(--ilp-line);background:var(--ilp-panel)}',
-  '.ilp-wb .ilp-track-pill{min-block-size:26px;padding:3px 10px;border-radius:999px;border:1px solid var(--ilp-line);background:var(--ilp-bg);font-size:11.5px;color:var(--ilp-ink2);white-space:nowrap}',
-  '.ilp-wb .ilp-track-pill[aria-pressed="true"]{border-color:var(--ilp-run-line);background:var(--ilp-run-bg);color:var(--ilp-run);font-weight:600}',
+  ':where(.ilp-wb) .ilp-sheet{border-radius:var(--ilp-r-lg);border:1px solid var(--ilp-line2);background:var(--ilp-panel);overflow:visible;min-width:0}',
 
-  '.ilp-overflow-bar{padding:10px 16px;border-block-end:1px solid var(--ilp-line);background:var(--ilp-wait-soft);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px}',
-  '.ilp-overflow-msg{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ilp-ink2);min-width:0;overflow-wrap:anywhere}',
-  '.ilp-overflow-msg strong{color:var(--ilp-ink)}',
+  ':where(.ilp-wb) .ilp-overflow-bar{padding:10px 16px;border-block-end:1px solid var(--ilp-line);background:var(--ilp-sub);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px}',
+  ':where(.ilp-wb) .ilp-overflow-bar:last-child{border-block-end:0;border-end-start-radius:calc(var(--ilp-r-lg) - 1px);border-end-end-radius:calc(var(--ilp-r-lg) - 1px)}',
+  ':where(.ilp-wb) .ilp-overflow-msg{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ilp-ink2);min-width:0;overflow-wrap:anywhere}',
+  ':where(.ilp-wb) .ilp-overflow-msg strong{color:var(--ilp-ink)}',
 
-  '.ilp-row-wrap{border-block-end:1px solid var(--ilp-line);min-width:0}',
-  '.ilp-row-wrap:last-child{border-block-end:0}',
-  '.ilp-row{min-block-size:78px;padding:13px 16px;display:grid;grid-template-columns:126px minmax(0,1fr) auto;gap:8px 14px;align-items:center;min-width:0}',
-  '.ilp-row.is-unread{border-inline-start:3px solid var(--ilp-wait);background:color-mix(in oklab,var(--ilp-wait) 6%,var(--ilp-panel))}',
-  '.ilp-meter-col{display:flex;flex-direction:column;gap:4px;min-width:0}',
-  '.ilp-row-body{min-width:0;display:flex;flex-direction:column;gap:2px}',
-  '.ilp-wb .ilp-row-title-btn{font-size:14.5px;font-weight:600;color:var(--ilp-ink);line-height:1.35;overflow-wrap:anywhere;text-align:start}',
+  ':where(.ilp-wb) .ilp-row-wrap{border-block-end:1px solid var(--ilp-line);min-width:0}',
+  ':where(.ilp-wb) .ilp-row-wrap:last-child{border-block-end:0}',
+  ':where(.ilp-wb) .ilp-row{min-block-size:70px;padding:15px 18px;display:grid;grid-template-columns:112px minmax(0,1fr) auto;gap:8px 16px;align-items:center;min-width:0}',
+  ':where(.ilp-wb) .ilp-row.is-unread{border-inline-start:2px solid var(--ilp-run);background:color-mix(in oklab,var(--ilp-sub) 28%,var(--ilp-panel))}',
+  ':where(.ilp-wb) .ilp-row-wrap:first-child > .ilp-row{border-start-start-radius:calc(var(--ilp-r-lg) - 1px);border-start-end-radius:calc(var(--ilp-r-lg) - 1px)}',
+  ':where(.ilp-wb) .ilp-row-wrap:last-child > .ilp-row:only-child{border-end-start-radius:calc(var(--ilp-r-lg) - 1px);border-end-end-radius:calc(var(--ilp-r-lg) - 1px)}',
+  ':where(.ilp-wb) .ilp-meter-col{display:flex;flex-direction:column;gap:4px;min-width:0}',
+  ':where(.ilp-wb) .ilp-row-body{min-width:0;display:flex;flex-direction:column;gap:2px}',
+  ':where(.ilp-wb) .ilp-row-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 8px;min-width:0}',
+  '.ilp-wb .ilp-row-title-btn{font-size:14px;line-height:1.42;font-weight:600;color:var(--ilp-ink);min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere;text-align:start}',
   '@media (hover:hover){.ilp-wb .ilp-row-title-btn:hover{text-decoration:underline;text-underline-offset:3px}}',
-  '.ilp-row-summary{font-size:12.5px;color:var(--ilp-ink2);display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;line-clamp:1;overflow:clip}',
-  '.ilp-row-sub{font-size:11.5px;color:var(--ilp-ink3);overflow-wrap:anywhere}',
-  '.ilp-row-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0}',
-  '.ilp-empty-sheet{padding:26px 18px;text-align:center;font-size:13px;color:var(--ilp-ink3)}',
+  ':where(.ilp-wb) .ilp-row-summary{font-size:13px;line-height:1.54;overflow-wrap:anywhere;color:var(--ilp-ink2);display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;line-clamp:1;overflow:clip}',
+  ':where(.ilp-wb) .ilp-row-sub{font-size:11.5px;line-height:1.35;font-variant-numeric:tabular-nums;color:var(--ilp-ink3);overflow-wrap:anywhere}',
+  ':where(.ilp-wb) .ilp-row-acts{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-shrink:0}',
+  ':where(.ilp-wb) .ilp-row-acts > .ilp-btn{min-inline-size:80px}',
+  ':where(.ilp-wb) .ilp-more-menu{position:relative;inline-size:28px;block-size:28px;flex:none}',
+  ':where(.ilp-wb) .ilp-more-menu > summary{inline-size:100%;block-size:100%;display:grid;place-items:center;list-style:none;border-radius:var(--ilp-r-sm);color:var(--ilp-ink2);cursor:pointer}',
+  ':where(.ilp-wb) .ilp-more-menu > summary::-webkit-details-marker{display:none}',
+  ':where(.ilp-wb) .ilp-more-menu[open] > summary{background:var(--ilp-sub);color:var(--ilp-ink)}',
+  '@media (hover:hover){:where(.ilp-wb) .ilp-more-menu > summary:hover{background:var(--ilp-hover);color:var(--ilp-ink)}}',
+  ':where(.ilp-wb) .ilp-more-pop{position:absolute;z-index:25;inset-block-start:calc(100% + 4px);inset-inline-end:0;min-inline-size:max-content;padding:4px;border:1px solid var(--ilp-line2);border-radius:var(--ilp-r-sm);background:var(--ilp-panel);box-shadow:0 4px 16px rgba(0,0,0,.12);display:flex;flex-direction:column}',
+  ':where(.ilp-wb) .ilp-more-pop > .ilp-btn{justify-content:flex-start}',
+  ':where(.ilp-wb) .ilp-empty-sheet{padding:26px 18px;text-align:center;font-size:13px;color:var(--ilp-ink3)}',
 
   // Inline 10s Blind Quiz inside unread row + evidence modal cards
-  '.ilp-inline-quiz{margin:0 16px 14px;padding:13px 14px;border-radius:var(--ilp-r-md);border:1px solid var(--ilp-line2);background:var(--ilp-bg);display:flex;flex-direction:column;gap:10px;min-width:0}',
-  '.ilp-compare-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}',
-  '.ilp-compare-card{padding:9px 11px;border-radius:var(--ilp-r-sm);border:1px solid var(--ilp-line);background:var(--ilp-panel);font-size:12px;color:var(--ilp-ink2);overflow-wrap:anywhere}',
-  '.ilp-compare-card.good{border-color:var(--ilp-ok-line);background:var(--ilp-ok-soft)}',
-  '.ilp-compare-card.bad{border-color:var(--ilp-bad-line);background:var(--ilp-bad-soft)}',
-  '.ilp-compare-k{font-weight:600;margin-block-end:3px;color:var(--ilp-ink)}',
-  '.ilp-quiz-q{font-size:13px;font-weight:600;color:var(--ilp-ink);overflow-wrap:anywhere}',
-  '.ilp-quiz-fb{padding:9px 11px;border-radius:var(--ilp-r-sm);background:var(--ilp-panel);border:1px solid var(--ilp-line);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;font-size:12px;color:var(--ilp-ink2)}',
+  `${ILP_SURFACES} .ilp-inline-quiz{margin:0 16px 14px;padding:13px 14px;border-radius:var(--ilp-r-md);border:1px solid var(--ilp-line2);background:var(--ilp-bg);display:flex;flex-direction:column;gap:10px;min-width:0}`,
+  `${ILP_SURFACES} .ilp-compare-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}`,
+  `${ILP_SURFACES} .ilp-compare-card{padding:9px 11px;border-radius:var(--ilp-r-sm);border:1px solid var(--ilp-line);background:var(--ilp-panel);font-size:13px;line-height:1.54;color:var(--ilp-ink2);overflow-wrap:anywhere}`,
+  `${ILP_SURFACES} .ilp-compare-card.good{--ilp-compare-accent:var(--ilp-run)}`,
+  `${ILP_SURFACES} .ilp-compare-card.bad{--ilp-compare-accent:var(--ilp-ink2)}`,
+  `${ILP_SURFACES} .ilp-compare-k{font-size:11.5px;line-height:1.35;font-weight:600;margin-block-end:3px;color:var(--ilp-compare-accent,var(--ilp-ink2))}`,
+  `${ILP_SURFACES} .ilp-quiz-q{font-size:13px;font-weight:600;color:var(--ilp-ink);overflow-wrap:anywhere}`,
+  `${ILP_SURFACES} .ilp-quiz-head{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;min-width:0}`,
+  `${ILP_SURFACES} .ilp-quiz-head > .ilp-quiz-q{flex:1 1 200px;min-width:0}`,
+  '.ilp-drawer .ilp-quiz-head{flex-direction:column;align-items:flex-start;gap:6px}',
+  '.ilp-drawer .ilp-quiz-head > .ilp-quiz-q{flex:none;width:100%}',
+  '.ilp-drawer .ilp-quiz-head > button{align-self:flex-end;margin-top:-2px}',
+  `${ILP_SURFACES} .ilp-quiz-fb{padding:9px 11px;border-radius:var(--ilp-r-sm);background:var(--ilp-panel);border:1px solid var(--ilp-line);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;font-size:13px;line-height:1.54;color:var(--ilp-ink2);overflow-wrap:anywhere}`,
 
   // Optional Export box & Course stations inside Sprint Dialog
-  '.ilp-course-box{border-radius:var(--ilp-r-md);border:1px solid var(--ilp-line2);background:var(--ilp-panel);padding:16px 18px;display:flex;flex-direction:column;gap:10px;min-width:0}',
-  '.ilp-empty-card{border-radius:var(--ilp-r-lg);border:1px solid var(--ilp-line);background:var(--ilp-panel);padding:24px;display:flex;flex-direction:column;gap:14px;align-items:flex-start;min-width:0}',
-  '.ilp-stage-track{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}',
-  '.ilp-stage-node{padding:6px 4px;border-radius:8px;border:1px solid var(--ilp-line);background:var(--ilp-bg);font-size:11.5px;color:var(--ilp-ink3);text-align:center}',
-  '.ilp-stage-node.done{border-color:var(--ilp-ok-line);background:var(--ilp-ok-soft);color:var(--ilp-ok);font-weight:600}',
-  '.ilp-stage-node.curr{border-color:var(--ilp-run);background:var(--ilp-run-soft);color:var(--ilp-run);font-weight:600}',
-  '.ilp-station{padding:11px 13px;border-radius:10px;border:1px solid var(--ilp-line);background:var(--ilp-bg);display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:10px;align-items:center;min-width:0}',
-  '.ilp-station-num{width:28px;height:28px;border-radius:50%;background:var(--ilp-run-soft);border:1px solid var(--ilp-run-line);color:var(--ilp-run);display:grid;place-items:center;font-weight:700;font-size:12px}',
+  `${ILP_SURFACES} .ilp-course-box{border-radius:var(--ilp-r-md);border:1px solid var(--ilp-line2);background:var(--ilp-panel);padding:16px 18px;display:flex;flex-direction:column;gap:10px;min-width:0}`,
+  `${ILP_SURFACES} .ilp-empty-card{border-radius:var(--ilp-r-lg);border:1px solid var(--ilp-line);background:var(--ilp-panel);padding:24px;display:flex;flex-direction:column;gap:14px;align-items:flex-start;min-width:0}`,
+  `${ILP_SURFACES} .ilp-stage-track{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}`,
+  `${ILP_SURFACES} .ilp-stage-node{padding:6px 4px;border-radius:8px;border:1px solid var(--ilp-line);background:var(--ilp-bg);font-size:11.5px;color:var(--ilp-ink3);text-align:center}`,
+  `${ILP_SURFACES} .ilp-stage-node.done{border-color:var(--ilp-ok-line);background:var(--ilp-ok-soft);color:var(--ilp-ok);font-weight:600}`,
+  `${ILP_SURFACES} .ilp-stage-node.curr{border-color:var(--ilp-run);background:var(--ilp-run-soft);color:var(--ilp-run);font-weight:600}`,
+  `${ILP_SURFACES} .ilp-station{padding:11px 13px;border-radius:10px;border:1px solid var(--ilp-line);background:var(--ilp-bg);display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:10px;align-items:center;min-width:0}`,
+  `${ILP_SURFACES} .ilp-station-num{width:28px;height:28px;border-radius:50%;background:var(--ilp-run-soft);border:1px solid var(--ilp-run-line);color:var(--ilp-run);display:grid;place-items:center;font-weight:700;font-size:12px}`,
 
   // Markdown Fences (`shield`, `learn-quiz`, `learn-pass`)
   '.ilp-fence{container-type:inline-size;container-name:ilpfence;width:100%;max-width:100%;min-width:0;margin:8px 0}',
 
   // chat-card-v2 Option A (`strip`): narrower than AI main prose (608px), muted gray, default-collapsed <details>
   '.ilp-fence.is-shield{max-inline-size:608px;margin:10px 0 4px}',
-  '.ilp-ps-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;font-size:11.5px;color:var(--ilp-card-muted);min-width:0}',
-  '.ilp-ps-label{display:inline-flex;align-items:center;gap:5px;font-weight:400;color:var(--ilp-card-muted);white-space:nowrap}',
-  '.ilp-ps-line{flex:1;height:1px;border-top:1px dashed var(--ilp-line);min-width:20px}',
-  '.ilp-ps-archive{font-size:11px;color:var(--ilp-card-muted);white-space:nowrap}',
+  `${ILP_SURFACES} .ilp-ps-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;font-size:11.5px;color:var(--ilp-card-muted);min-width:0}`,
+  `${ILP_SURFACES} .ilp-ps-label{display:inline-flex;align-items:center;gap:5px;font-weight:400;color:var(--ilp-card-muted);white-space:nowrap}`,
+  `${ILP_SURFACES} .ilp-ps-line{flex:1;height:1px;border-top:1px dashed var(--ilp-line);min-width:20px}`,
+  `${ILP_SURFACES} .ilp-ps-archive{font-size:11px;color:var(--ilp-card-muted);white-space:nowrap}`,
 
-  '.ilp-badge-card{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:5px;font-size:11px;font-weight:500;color:var(--ilp-card-muted);background:color-mix(in oklab,var(--ilp-sub) 84%,var(--ilp-panel));border:1px solid var(--ilp-line2);white-space:nowrap;flex-shrink:0}',
+  `${ILP_SURFACES} .ilp-badge-card{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:5px;font-size:11px;font-weight:500;color:var(--ilp-card-muted);background:color-mix(in oklab,var(--ilp-sub) 84%,var(--ilp-panel));border:1px solid var(--ilp-line2);white-space:nowrap;flex-shrink:0}`,
   '.ilp-drawer .ilp-badge-card{color:var(--ilp-run);background:var(--ilp-run-bg);border-color:var(--ilp-run-line)}',
 
-  '.ilp-strip-streaming{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 11px;border-radius:9px;border:1px dashed var(--ilp-line);background:var(--ilp-strip-surface);font-size:12px;color:var(--ilp-card-muted)}',
+  `${ILP_SURFACES} .ilp-strip-streaming{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 11px;border-radius:9px;border:1px dashed var(--ilp-line);background:var(--ilp-strip-surface);font-size:12px;color:var(--ilp-card-muted)}`,
 
-  '.ilp-strip-details{border-radius:9px;border:1px dashed var(--ilp-line);background:var(--ilp-strip-surface);overflow:hidden;min-width:0}',
-  '.ilp-strip-summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 11px;margin:0;cursor:pointer;min-height:36px;font-size:12.5px;font-weight:400;color:var(--ilp-card-ink);user-select:none}',
-  '.ilp-strip-summary::-webkit-details-marker{display:none}',
-  '.ilp-strip-left{display:flex;align-items:center;gap:7px;min-width:0;flex:1}',
-  '.ilp-strip-chevron{flex-shrink:0;color:var(--ilp-card-muted);transform:rotate(-90deg)}',
-  '.ilp-strip-details[open] > .ilp-strip-summary .ilp-strip-chevron{transform:rotate(0deg)}',
-  '@media (prefers-reduced-motion:no-preference){.ilp-strip-chevron{transition:transform .18s ease}}',
-  '.ilp-strip-topic{font-size:12.5px;font-weight:400;color:var(--ilp-card-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}',
-  '.ilp-strip-details[open] > .ilp-strip-summary .ilp-strip-topic{white-space:normal;color:var(--ilp-card-ink);font-weight:400}',
-  '.ilp-strip-hint{font-size:11px;color:var(--ilp-card-muted);white-space:nowrap;flex-shrink:0}',
-  '.ilp-strip-details[open] .ilp-hint-closed{display:none}',
-  '.ilp-strip-details:not([open]) .ilp-hint-open{display:none}',
-  '@media (hover:hover){.ilp-strip-summary:hover{background:var(--ilp-hover)}}',
-  '.ilp-strip-details::details-content{interpolate-size:allow-keywords;overflow:clip;contain:layout}',
-  '.ilp-strip-details:not([open])::details-content{block-size:0}',
-  '@media (prefers-reduced-motion:no-preference){.ilp-strip-details::details-content{transition:block-size .22s ease-in-out,content-visibility .22s allow-discrete,display .22s allow-discrete}}',
+  `${ILP_SURFACES} .ilp-strip-details{border-radius:9px;border:1px dashed var(--ilp-line);background:var(--ilp-strip-surface);overflow:hidden;min-width:0}`,
+  `${ILP_SURFACES} .ilp-strip-summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 11px;margin:0;cursor:pointer;min-height:36px;font-size:12.5px;font-weight:400;color:var(--ilp-card-ink);user-select:none}`,
+  `${ILP_SURFACES} .ilp-strip-summary::-webkit-details-marker{display:none}`,
+  `${ILP_SURFACES} .ilp-strip-left{display:flex;align-items:center;gap:7px;min-width:0;flex:1}`,
+  `${ILP_SURFACES} .ilp-strip-chevron{flex-shrink:0;color:var(--ilp-card-muted);transform:rotate(-90deg)}`,
+  `${ILP_SURFACES} .ilp-strip-details[open] > .ilp-strip-summary .ilp-strip-chevron{transform:rotate(0deg)}`,
+  `@media (prefers-reduced-motion:no-preference){${ILP_SURFACES} .ilp-strip-chevron{transition:transform .18s ease}}`,
+  `${ILP_SURFACES} .ilp-strip-topic{font-size:12.5px;font-weight:400;color:var(--ilp-card-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}`,
+  `${ILP_SURFACES} .ilp-strip-details[open] > .ilp-strip-summary .ilp-strip-topic{white-space:normal;color:var(--ilp-card-ink);font-weight:400}`,
+  `${ILP_SURFACES} .ilp-strip-hint{font-size:11px;color:var(--ilp-card-muted);white-space:nowrap;flex-shrink:0}`,
+  `${ILP_SURFACES} .ilp-strip-details[open] .ilp-hint-closed{display:none}`,
+  `${ILP_SURFACES} .ilp-strip-details:not([open]) .ilp-hint-open{display:none}`,
+  `@media (hover:hover){${ILP_SURFACES} .ilp-strip-summary:hover{background:var(--ilp-hover)}}`,
+  `${ILP_SURFACES} .ilp-strip-details::details-content{interpolate-size:allow-keywords;overflow:clip;contain:layout}`,
+  `${ILP_SURFACES} .ilp-strip-details:not([open])::details-content{block-size:0}`,
+  `@media (prefers-reduced-motion:no-preference){${ILP_SURFACES} .ilp-strip-details::details-content{transition:block-size .22s ease-in-out,content-visibility .22s allow-discrete,display .22s allow-discrete}}`,
 
-  '.ilp-strip-body{border-top:1px dashed var(--ilp-line);padding:10px 13px 11px;display:flex;flex-direction:column;gap:6px;min-width:0}',
-  '.ilp-facts-compact{display:flex;flex-direction:column;gap:4px;font-size:12.5px;line-height:1.58;color:var(--ilp-card-ink);overflow-wrap:anywhere}',
-  '.ilp-fact-k{color:var(--ilp-card-muted);font-weight:400;margin-right:4px}',
-  '.ilp-probe-inline{margin-top:2px;padding-left:8px;border-left:2px solid var(--ilp-line);font-size:12px;line-height:1.5;color:var(--ilp-card-muted);overflow-wrap:anywhere}',
-  '.ilp-acts-quiet{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:6px}',
-  '.ilp-quiet-btn{display:inline-flex;align-items:center;gap:5px;min-width:24px;min-height:26px;padding:3px 10px;border-radius:6px;font-size:12px;font-weight:400;border:1px solid var(--ilp-line);background:transparent;color:var(--ilp-card-muted);white-space:nowrap}',
-  '.ilp-quiet-btn.is-soft-accent{border-color:var(--ilp-line2);background:color-mix(in oklab,var(--ilp-panel) 75%,var(--ilp-sub));color:var(--ilp-card-ink)}',
-  '.ilp-quiet-btn[aria-pressed="true"]{border-color:var(--ilp-ok-line);background:var(--ilp-ok-bg);color:var(--ilp-ok)}',
-  '.ilp-quiet-btn.is-ghost{border-color:transparent;background:transparent;color:var(--ilp-card-muted);padding:3px 7px}',
-  '@media (hover:hover){.ilp-quiet-btn:hover{background:var(--ilp-hover);color:var(--ilp-ink2)}.ilp-quiet-btn.is-soft-accent:hover{border-color:var(--ilp-run-line);background:var(--ilp-run-bg);color:var(--ilp-run)}}',
-  '.ilp-card-receipt{font-size:11.5px;color:var(--ilp-ok)}',
-  '.ilp-dismissed-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 11px;border-radius:8px;border:1px dashed var(--ilp-line);background:transparent;font-size:12px;color:var(--ilp-card-muted)}',
+  `${ILP_SURFACES} .ilp-strip-body{border-top:1px dashed var(--ilp-line);padding:10px 13px 11px;display:flex;flex-direction:column;gap:6px;min-width:0}`,
+  `${ILP_SURFACES} .ilp-facts-compact{display:flex;flex-direction:column;gap:4px;font-size:13px;line-height:1.54;color:var(--ilp-card-ink);overflow-wrap:anywhere}`,
+  `${ILP_SURFACES} .ilp-fact-k{color:var(--ilp-card-muted);font-weight:400;margin-right:4px}`,
+  `${ILP_SURFACES} .ilp-acts-quiet{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:6px}`,
+  `${ILP_SURFACES} .ilp-quiet-btn{display:inline-flex;align-items:center;gap:5px;min-width:24px;min-height:26px;padding:3px 10px;border-radius:6px;font-size:12px;font-weight:400;border:1px solid var(--ilp-line);background:transparent;color:var(--ilp-card-muted);white-space:nowrap}`,
+  `${ILP_SURFACES} .ilp-quiet-btn.is-soft-accent{border-color:var(--ilp-line2);background:color-mix(in oklab,var(--ilp-panel) 75%,var(--ilp-sub));color:var(--ilp-card-ink)}`,
+  `${ILP_SURFACES} .ilp-quiet-btn[aria-pressed="true"]{border-color:var(--ilp-ok-line);background:var(--ilp-ok-bg);color:var(--ilp-ok)}`,
+  `${ILP_SURFACES} .ilp-quiet-btn.is-ghost{border-color:transparent;background:transparent;color:var(--ilp-card-muted);padding:3px 7px}`,
+  '@media (hover:hover){',
+  `  ${ILP_SURFACES} .ilp-quiet-btn:hover{background:var(--ilp-hover);color:var(--ilp-ink2)}`,
+  `  ${ILP_SURFACES} .ilp-quiet-btn.is-soft-accent:hover{border-color:var(--ilp-run-line);background:var(--ilp-run-bg);color:var(--ilp-run)}`,
+  '}',
+  `${ILP_SURFACES} .ilp-card-receipt{font-size:11.5px;color:var(--ilp-ok)}`,
+  `${ILP_SURFACES} .ilp-dismissed-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 11px;border-radius:8px;border:1px dashed var(--ilp-line);background:transparent;font-size:12px;color:var(--ilp-card-muted)}`,
 
   // Full-width Cards for `learn-quiz` and `learn-pass`
-  '.ilp-card{border-radius:var(--ilp-r-md);border:1px solid var(--ilp-line2);background:var(--ilp-panel);padding:14px 16px;display:flex;flex-direction:column;gap:11px;min-width:0}',
-  '.ilp-card.streaming{padding:10px 14px;flex-direction:row;align-items:center;justify-content:space-between;background:var(--ilp-sub)}',
-  '.ilp-card.pass{border-color:color-mix(in srgb,var(--ilp-ok) 40%,var(--ilp-line));background:color-mix(in srgb,var(--ilp-ok) 6%,var(--ilp-panel))}',
-  '.ilp-card-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;min-width:0}',
-  '.ilp-card-title{font-weight:600;font-size:14px;color:var(--ilp-ink);overflow-wrap:anywhere}',
-  '.ilp-shield-k{font-size:12px;font-weight:600;color:var(--ilp-ink3)}',
-  '.ilp-spot-desc{font-size:13px;color:var(--ilp-ink2);overflow-wrap:anywhere}',
-  '.ilp-card-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-top:2px}',
-  '.ilp-status-note{font-size:12px;color:var(--ilp-ok);font-weight:500}',
+  `${ILP_SURFACES} .ilp-card{border-radius:var(--ilp-r-md);border:1px solid var(--ilp-line2);background:var(--ilp-panel);padding:14px 16px;display:flex;flex-direction:column;gap:11px;min-width:0}`,
+  `${ILP_SURFACES} .ilp-card.streaming{padding:10px 14px;flex-direction:row;align-items:center;justify-content:space-between;background:var(--ilp-sub)}`,
+  `${ILP_SURFACES} .ilp-card.pass{border-color:color-mix(in srgb,var(--ilp-ok) 40%,var(--ilp-line));background:color-mix(in srgb,var(--ilp-ok) 6%,var(--ilp-panel))}`,
+  `${ILP_SURFACES} .ilp-card-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;min-width:0}`,
+  `${ILP_SURFACES} .ilp-card-title{font-weight:600;font-size:14px;line-height:1.42;color:var(--ilp-ink);overflow-wrap:anywhere}`,
+  `${ILP_SURFACES} .ilp-shield-k{font-size:12px;font-weight:600;color:var(--ilp-ink3)}`,
+  `${ILP_SURFACES} .ilp-spot-desc{font-size:13px;color:var(--ilp-ink2);overflow-wrap:anywhere}`,
+  `${ILP_SURFACES} .ilp-card-acts{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding-top:2px}`,
+  `${ILP_SURFACES} .ilp-status-note{font-size:12px;color:var(--ilp-ok);font-weight:500}`,
 
-  '.ilp-code-box{border-radius:var(--ilp-r-sm);border:1px solid var(--ilp-line);background:var(--ilp-sub);padding:10px 12px;min-width:0;overflow:hidden}',
-  '.ilp-code-label{font-size:11px;font-weight:600;color:var(--ilp-ink3);margin-bottom:4px}',
-  '.ilp-code-pre{font:12px/1.45 var(--ilp-mono);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ilp-ink)}',
+  `${ILP_SURFACES} .ilp-code-box{border-radius:var(--ilp-r-sm);border:1px solid var(--ilp-line);background:var(--ilp-sub);padding:10px 12px;min-width:0;overflow:hidden}`,
+  `${ILP_SURFACES} .ilp-code-label{font-size:11px;font-weight:600;color:var(--ilp-ink3);margin-bottom:4px}`,
+  `${ILP_SURFACES} .ilp-code-pre{font:12px/1.45 var(--ilp-mono);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ilp-ink)}`,
 
-  '.ilp-analogy{border-radius:var(--ilp-r-sm);border:1px solid var(--ilp-line);background:var(--ilp-sub);padding:9px 12px;font-size:12.5px}',
-  '.ilp-analogy summary{cursor:pointer;font-weight:600;color:var(--ilp-ink2)}',
-  '.ilp-analogy p{margin-top:6px;color:var(--ilp-ink2);overflow-wrap:anywhere}',
+  `${ILP_SURFACES} .ilp-analogy{border-radius:var(--ilp-r-sm);border:1px solid var(--ilp-line);background:var(--ilp-sub);padding:9px 12px;font-size:12.5px}`,
+  `${ILP_SURFACES} .ilp-analogy summary{cursor:pointer;font-weight:600;color:var(--ilp-ink2)}`,
+  `${ILP_SURFACES} .ilp-analogy p{margin-top:6px;color:var(--ilp-ink2);overflow-wrap:anywhere}`,
 
-  '.ilp-quiz-opts{display:flex;flex-direction:column;gap:7px;min-width:0}',
-  '.ilp-quiz-opt{width:100%;padding:9px 12px;border-radius:var(--ilp-r-sm);border:1px solid var(--ilp-line2);background:var(--ilp-panel);display:flex;align-items:flex-start;gap:9px;font-size:13px;line-height:1.48;min-width:0}',
-  '.ilp-quiz-opt:hover:not(:disabled){background:var(--ilp-hover);border-color:var(--ilp-run)}',
-  '.ilp-quiz-opt.is-picked{border-color:var(--ilp-run);background:var(--ilp-run-bg)}',
-  '.ilp-quiz-opt.is-correct{border-color:var(--ilp-ok);background:var(--ilp-ok-bg)}',
-  '.ilp-quiz-opt.is-wrong{border-color:var(--ilp-wait);background:var(--ilp-wait-bg)}',
-  '.ilp-opt-key{width:20px;height:20px;border-radius:6px;border:1px solid var(--ilp-line2);font-size:11px;font-weight:600;display:grid;place-items:center;flex-shrink:0;margin-top:1px}',
-  '.ilp-opt-body{min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}',
+  `${ILP_SURFACES} .ilp-quiz-opts{display:flex;flex-direction:column;gap:7px;min-width:0}`,
+  `${ILP_SURFACES} .ilp-quiz-opt{width:100%;padding:9px 12px;border-radius:var(--ilp-r-sm);border:1px solid var(--ilp-line2);background:var(--ilp-panel);display:flex;align-items:flex-start;gap:9px;font-size:13px;line-height:1.54;min-width:0}`,
+  `${ILP_SURFACES} .ilp-quiz-opt:hover:not(:disabled){background:var(--ilp-hover);border-color:var(--ilp-run)}`,
+  `${ILP_SURFACES} .ilp-quiz-opt.is-picked{border-color:var(--ilp-run);background:var(--ilp-run-bg)}`,
+  `${ILP_SURFACES} .ilp-quiz-opt.is-correct{border-color:var(--ilp-ok);background:var(--ilp-ok-bg)}`,
+  `${ILP_SURFACES} .ilp-quiz-opt.is-correct-hint{border-color:var(--ilp-ok);background:var(--ilp-ok-bg)}`,
+  `${ILP_SURFACES} .ilp-quiz-opt:disabled{cursor:default;opacity:1}`,
+  `${ILP_SURFACES} .ilp-strip-body .ilp-quiz-opts{gap:4px}`,
+  `${ILP_SURFACES} .ilp-strip-body .ilp-quiz-opt{padding:5px 8px}`,
+  `${ILP_SURFACES} .ilp-strip-body .ilp-quiz-fb{padding:6px 8px}`,
+  `${ILP_SURFACES} .ilp-quiz-opt.is-wrong{border-color:var(--ilp-wait);background:var(--ilp-sub)}`,
+  `${ILP_SURFACES} .ilp-opt-key{width:20px;height:20px;border-radius:6px;border:1px solid var(--ilp-line2);font-size:11px;font-weight:600;display:grid;place-items:center;flex-shrink:0;margin-top:1px}`,
+  `${ILP_SURFACES} .ilp-opt-body{min-width:0;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}`,
 
-  '.ilp-draft-guard{padding:10px 12px;border-radius:var(--ilp-r-sm);border:1px solid var(--ilp-wait-line);background:var(--ilp-wait-bg);display:flex;flex-direction:column;gap:8px;font-size:12.5px}',
-  '.ilp-draft-guard-acts{display:flex;flex-wrap:wrap;gap:7px}',
+  `${ILP_SURFACES} .ilp-draft-guard{padding:10px 12px;border-radius:var(--ilp-r-sm);border:1px solid var(--ilp-wait-line);background:var(--ilp-wait-bg);display:flex;flex-direction:column;gap:8px;font-size:12.5px}`,
+  `${ILP_SURFACES} .ilp-draft-guard-acts{display:flex;flex-wrap:wrap;gap:7px}`,
 
   // Right Sidebar Drawer (`sidebar.right.pane.tab`)
   '.ilp-drawer{height:100%;display:flex;flex-direction:column;padding:16px;gap:14px;overflow-y:auto;overscroll-behavior:contain;background:var(--ilp-bg);min-width:0}',
-  '.ilp-drawer-box{border-radius:var(--ilp-r-md);border:1px solid var(--ilp-line);background:var(--ilp-panel);padding:14px;display:flex;flex-direction:column;gap:11px;min-width:0}',
-  '.ilp-drawer-q{padding:10px 12px;border-radius:var(--ilp-r-sm);background:var(--ilp-sub);border:1px solid var(--ilp-line);font-size:13px;overflow-wrap:anywhere}',
-  '.ilp-drawer-fb{padding:11px 12px;border-radius:var(--ilp-r-sm);border:1px solid var(--ilp-line);background:var(--ilp-sub);font-size:12.5px;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}',
+  `${ILP_SURFACES} .ilp-drawer-box{border-radius:var(--ilp-r-md);border:1px solid var(--ilp-line);background:var(--ilp-panel);padding:14px;display:flex;flex-direction:column;gap:11px;min-width:0}`,
+  `${ILP_SURFACES} .ilp-drawer-q{padding:10px 12px;border-radius:var(--ilp-r-sm);background:var(--ilp-sub);border:1px solid var(--ilp-line);font-size:13px;overflow-wrap:anywhere}`,
+  `${ILP_SURFACES} .ilp-drawer-fb{padding:11px 12px;border-radius:var(--ilp-r-sm);border:1px solid var(--ilp-line);background:var(--ilp-sub);font-size:13px;line-height:1.54;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}`,
 
   // Composer Right Calm Neutral Pill & Tool Receipt
   '.ilp-pill{height:26px;padding:0 10px;border-radius:999px;border:1px solid var(--ilp-line2);background:var(--ilp-sub);color:var(--ilp-ink2);font-size:11.5px;font-weight:500;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;cursor:pointer}',
@@ -897,77 +906,70 @@ const ILP_CSS = [
   'dialog.ilp-dialog[open]{display:flex;flex-direction:column}',
   'dialog.ilp-dialog:modal{overscroll-behavior:contain}',
   'dialog.ilp-dialog::backdrop{background:rgba(12,14,18,.56);backdrop-filter:blur(3px);overflow:hidden;overscroll-behavior:contain}',
-  '.ilp-dlg-head{padding:16px 20px 12px;border-block-end:1px solid var(--ilp-line);display:flex;align-items:flex-start;justify-content:space-between;gap:12px}',
-  '.ilp-dlg-title{font-weight:700;font-size:17px;line-height:1.3;overflow-wrap:anywhere}',
-  '.ilp-dlg-body{padding:16px 20px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:14px;font-size:13px}',
-  '.ilp-dlg-foot{padding:12px 20px;border-block-start:1px solid var(--ilp-line);background:color-mix(in oklab,var(--ilp-sub) 45%,var(--ilp-panel));display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}',
-  '.ilp-dlg-foot-main{display:flex;gap:8px;flex-wrap:wrap}',
+  `${ILP_SURFACES} .ilp-dlg-head{padding:16px 20px 12px;border-block-end:1px solid var(--ilp-line);display:flex;align-items:flex-start;justify-content:space-between;gap:12px}`,
+  `${ILP_SURFACES} .ilp-dlg-title{font-weight:700;font-size:17px;line-height:1.3;overflow-wrap:anywhere}`,
+  `${ILP_SURFACES} .ilp-dlg-body{padding:16px 20px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:14px;font-size:13px}`,
+  `${ILP_SURFACES} .ilp-dlg-foot{padding:12px 20px;border-block-start:1px solid var(--ilp-line);background:color-mix(in oklab,var(--ilp-sub) 45%,var(--ilp-panel));display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}`,
+  `${ILP_SURFACES} .ilp-dlg-foot-main{display:flex;gap:8px;flex-wrap:wrap}`,
 
   // Compact Non-Wrapping Undo Toast (fits 390px narrow screen cleanly)
-  '.ilp-toast{position:sticky;bottom:14px;align-self:center;z-index:20;display:inline-flex;align-items:center;flex-wrap:nowrap;gap:10px;padding:8px 14px;border-radius:12px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);color:var(--ilp-ink);font-size:12.5px;font-weight:500;box-shadow:0 10px 28px rgba(0,0,0,.16);max-inline-size:calc(100dvw - 24px)}',
-  '.ilp-toast-dot{width:7px;height:7px;border-radius:999px;background:var(--ilp-ok);flex:none}',
-  '.ilp-toast-text{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-  '.ilp-toast button{flex:none;white-space:nowrap;color:var(--ilp-run);font-weight:600}',
-  '.ilp-colophon{margin-top:24px;padding-top:14px;border-top:1px solid var(--ilp-line);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;font-size:12px;color:var(--ilp-ink3)}',
-  '.ilp-colophon-links{display:flex;flex-wrap:wrap;align-items:center;gap:12px}',
-  '.ilp-colophon a{color:inherit;text-decoration:underline;text-decoration-color:var(--ilp-line2);text-underline-offset:3px}',
-  '.ilp-colophon a:hover{color:var(--ilp-ink)}',
+  ':where(.ilp-wb) .ilp-toast{position:sticky;bottom:14px;align-self:center;z-index:20;display:inline-flex;align-items:center;flex-wrap:nowrap;gap:10px;padding:8px 14px;border-radius:12px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);color:var(--ilp-ink);font-size:12.5px;font-weight:500;box-shadow:0 10px 28px rgba(0,0,0,.16);max-inline-size:100%}',
+  ':where(.ilp-wb) .ilp-toast-dot{width:7px;height:7px;border-radius:999px;background:var(--ilp-ok);flex:none}',
+  ':where(.ilp-wb) .ilp-toast-text{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  ':where(.ilp-wb) .ilp-toast button{flex:none;white-space:nowrap;color:var(--ilp-run);font-weight:600}',
+  ':where(.ilp-wb) .ilp-colophon{margin-top:24px;padding-top:14px;border-top:1px solid var(--ilp-line);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;font-size:12px;color:var(--ilp-ink3)}',
+  ':where(.ilp-wb) .ilp-colophon-links{display:flex;flex-wrap:wrap;align-items:center;gap:12px}',
+  ':where(.ilp-wb) .ilp-colophon a{color:inherit;text-decoration:underline;text-decoration-color:var(--ilp-line2);text-underline-offset:3px}',
+  ':where(.ilp-wb) .ilp-colophon a:hover{color:var(--ilp-ink)}',
+
+  '@media (pointer:coarse){',
+  '  :where(.ilp-wb) .ilp-intent-input,:where(.ilp-wb) .ilp-ws-pill{font-size:16px}',
+  '}',
+  '@media (max-width:580px){',
+  '  dialog.ilp-dialog .ilp-compare-grid,dialog.ilp-dialog .ilp-station{grid-template-columns:minmax(0,1fr)}',
+  '  dialog.ilp-dialog .ilp-stage-track{grid-template-columns:repeat(2,minmax(0,1fr))}',
+  '}',
 
   // Container Queries MUST come AFTER base grid declarations (equal cascade specificity!)
   '@container ilpwb (max-width:820px){',
-  '  .ilp-wb-inner{padding:20px 18px 48px;gap:16px}',
-  '  .ilp-story-grid{grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr) 18px minmax(0,1fr);column-gap:4px}',
-  '  .ilp-conn-badge{width:18px;height:18px}',
-  '  .ilp-onb-step{padding:10px}',
-  '  .ilp-scene{padding:7px 8px}',
-  '  .ilp-wf-mini-btn{font-size:8.5px}',
-  '  .ilp-wf-quiet{display:none}',
+  '  :where(.ilp-wb) .ilp-wb-inner{padding:20px 18px 48px;gap:16px}',
+  '  :where(.ilp-wb) .ilp-story-grid{grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr) 18px minmax(0,1fr);column-gap:4px}',
+  '  :where(.ilp-wb) .ilp-conn-badge{width:18px;height:18px}',
+  '  :where(.ilp-wb) .ilp-onb-step{padding:10px}',
+  '  :where(.ilp-wb) .ilp-scene{padding:7px 8px}',
+  '  :where(.ilp-wb) .ilp-wf-mini-btn{font-size:8.5px}',
+  '  :where(.ilp-wb) .ilp-wf-quiet{display:none}',
   '}',
   '@container ilpwb (max-width:740px){',
-  '  .ilp-wb-inner{padding:48px 16px 56px;gap:15px}',
-  '  .ilp-story-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;gap:10px}',
-  '  .ilp-onb-step{grid-column:auto;grid-row:auto;grid-template-rows:138px auto auto}',
-  '  .ilp-step-connector{display:none}',
-  '  .ilp-sim-mini-grid{grid-template-columns:minmax(0,1fr)}',
-  '  .ilp-sim-arrow{transform:rotate(90deg)}',
-  '  .ilp-sim-sep{display:none}',
-  '  .ilp-spotlight{grid-template-columns:minmax(0,1fr);padding:15px}',
-  '  .ilp-spot-acts{flex-direction:row;flex-wrap:wrap;min-width:0}',
-  '  .ilp-compare-grid{grid-template-columns:minmax(0,1fr)}',
-  '  .ilp-intent-main{flex-direction:column;align-items:stretch;padding:8px 10px}',
-  '  .ilp-intent-input{flex:none;width:100%}',
-  '  .ilp-intent-controls{display:flex;flex-wrap:wrap;justify-content:space-between}',
-  '  .ilp-ws-pill{flex:1 1 130px;max-width:none}',
-  '}',
-  '@media (pointer:coarse){',
-  '  .ilp-intent-input,.ilp-ws-pill{font-size:16px}',
+  '  :where(.ilp-wb) .ilp-wb-inner{padding:48px 16px 56px;gap:16px}',
+  '  :where(.ilp-wb) .ilp-guide-stack[data-guide-mode="accumulated"]{padding:14px}',
+  '  :where(.ilp-wb) .ilp-story-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;gap:10px}',
+  '  :where(.ilp-wb) .ilp-onb-step{grid-column:auto;grid-row:auto;grid-template-rows:138px auto auto}',
+  '  :where(.ilp-wb) .ilp-step-connector{display:none}',
+  '  :where(.ilp-wb) .ilp-compare-grid{grid-template-columns:minmax(0,1fr)}',
+  '  :where(.ilp-wb) .ilp-intent-main{flex-direction:column;align-items:stretch;padding:8px 10px}',
+  '  :where(.ilp-wb) .ilp-intent-input{flex:none;width:100%}',
+  '  :where(.ilp-wb) .ilp-intent-controls{display:flex;flex-wrap:wrap;justify-content:space-between}',
+  '  :where(.ilp-wb) .ilp-ws-pill{flex:1 1 130px;min-inline-size:0;max-inline-size:100%}',
   '}',
   '@container ilpwb (max-width:560px){',
-  '  .ilp-row,.ilp-station{grid-template-columns:minmax(0,1fr)}',
-  '  .ilp-meter-col{flex-direction:row;align-items:center;gap:10px}',
+  '  :where(.ilp-wb) .ilp-row{grid-template-columns:minmax(0,1fr)}',
+  '  :where(.ilp-wb) .ilp-meter-col{flex-direction:row;align-items:center;gap:10px}',
   '}',
   '@container ilpwb (max-width:460px){',
-  '  .ilp-wb-inner{padding:48px 12px 48px}',
-  '  .ilp-h1{font-size:21px}',
-  '  .ilp-hero-lead{font-size:18px}',
-  '  .ilp-row{padding:12px 14px}',
-  '  .ilp-overflow-bar{padding:10px 14px}',
-  '  .ilp-stage-track{grid-template-columns:repeat(2,minmax(0,1fr))}',
+  '  :where(.ilp-wb) .ilp-wb-inner{padding:48px 12px 48px}',
+  '  :where(.ilp-wb) .ilp-row{padding:12px 14px}',
+  '  :where(.ilp-wb) .ilp-overflow-bar{padding:10px 14px}',
   '}',
   '@container ilpfence (max-width:540px){',
-  '  .ilp-ps-archive{display:none}',
-  '  .ilp-compare-grid{grid-template-columns:minmax(0,1fr)}',
+  '  :where(.ilp-fence) .ilp-ps-archive{display:none}',
+  '  :where(.ilp-fence) .ilp-compare-grid{grid-template-columns:minmax(0,1fr)}',
   '}',
-  '@media (max-width:580px){',
-  '  dialog.ilp-dialog .ilp-compare-grid{grid-template-columns:minmax(0,1fr)}',
-  '}',
-
   // Forced Colors High-Contrast Fallbacks
   '@media (forced-colors:active){',
-  '  .ilp-btn,.ilp-sim-btn,.ilp-quiet-btn,.ilp-source-badge,.ilp-badge-card,.ilp-tag,.ilp-filter-pill,.ilp-track-pill,.ilp-chip,.ilp-onb-step,.ilp-sim-disclosure,.ilp-strip-details,.ilp-mini-win,.ilp-mini-embed,.ilp-toast,.ilp-intent-box,.ilp-intent-main,.ilp-ws-pill,.ilp-sheet,.ilp-inline-quiz,dialog.ilp-dialog{border:1px solid ButtonBorder}',
-  '  .ilp-btn.solid,.ilp-wb .ilp-filter-pill[aria-pressed="true"]{background:Highlight;color:HighlightText;border-color:Highlight}',
-  '  .ilp-sim-btn[aria-pressed="true"],.ilp-quiet-btn[aria-pressed="true"],.ilp-wb .ilp-track-pill[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:1px}',
-  '  .ilp-sim-sep{border-left-color:ButtonBorder}',
+  `  ${ILP_SURFACES} .ilp-btn,${ILP_SURFACES} .ilp-quiet-btn,${ILP_SURFACES} .ilp-source-badge,${ILP_SURFACES} .ilp-badge-card,${ILP_SURFACES} .ilp-tag,${ILP_SURFACES} .ilp-filter-pill,${ILP_SURFACES} .ilp-track-select,${ILP_SURFACES} .ilp-chip,${ILP_SURFACES} .ilp-onb-step,${ILP_SURFACES} .ilp-strip-details,${ILP_SURFACES} .ilp-toast,${ILP_SURFACES} .ilp-intent-main,${ILP_SURFACES} .ilp-ws-pill,${ILP_SURFACES} .ilp-sheet,${ILP_SURFACES} .ilp-inline-quiz,${ILP_SURFACES} .ilp-more-pop,dialog.ilp-dialog{border:1px solid ButtonBorder}`,
+  `  ${ILP_SURFACES} .ilp-quiet-btn[aria-pressed="true"],${ILP_SURFACES} .ilp-quiz-opt.is-correct,${ILP_SURFACES} .ilp-quiz-opt.is-correct-hint{outline:2px solid Highlight;outline-offset:-2px}`,
+  `  ${ILP_SURFACES} .ilp-btn.solid,.ilp-wb .ilp-filter-pill[aria-pressed="true"]{background:Highlight;color:HighlightText;border-color:Highlight}`,
   '}',
 ].join('\n')
 
@@ -977,6 +979,7 @@ const ILP_CSS = [
 
 var VIEW_URL = '/api/incidental_learn/view'
 var ACTION_URL = '/api/incidental_learn/action'
+var WORKBENCH_MASTERY_LABELS = ['0/4 待看', '1/4 已记下', '2/4 测过', '3/4 能复述', '4/4 已吃透']
 
 function loadReact() {
   try {
@@ -1138,6 +1141,29 @@ function makeMasteryMeter(h, tier, customLabel) {
       h('span', null),
     ),
     h('span', { className: 'ilp-meter-label' }, label),
+  )
+}
+
+function renderBlindOptions(h, quiz, testIdPrefix, selectedKey, revealed, onPick) {
+  return h('div', { className: 'ilp-quiz-opts' },
+    quiz.options.map(function (opt) {
+      var cls = 'ilp-quiz-opt'
+      if (selectedKey === opt.key) cls += opt.correct ? ' is-correct' : ' is-wrong'
+      else if (selectedKey && opt.correct) cls += ' is-correct-hint'
+      return h('button', {
+        key: opt.key,
+        type: 'button',
+        className: cls,
+        'data-testid': testIdPrefix + opt.key,
+        'aria-pressed': selectedKey === opt.key,
+        'aria-label': opt.key + ' ' + opt.label + (selectedKey && opt.correct ? '（正确选项）' : ''),
+        disabled: revealed,
+        onClick: function () { onPick(opt) },
+      },
+        h('span', { className: 'ilp-opt-key' }, opt.key),
+        h('span', { className: 'ilp-opt-body' }, opt.label),
+      )
+    }),
   )
 }
 
@@ -1465,7 +1491,7 @@ function makeSprintDialog(React) {
   }
 }
 
-function openStarterChatSession(ctx) {
+function openStarterChatSession(ctx, preferredWorkspaceId) {
   var layout = getHostService(ctx, 'layout')
   if (layout && typeof layout.selectPanel === 'function') {
     try { layout.selectPanel(null) } catch (_e) {}
@@ -1474,8 +1500,12 @@ function openStarterChatSession(ctx) {
   var sessions = getHostService(ctx, 'sessions')
   var conv = getHostService(ctx, 'conversation') || getHostService(ctx, 'conversations')
   var starterPrompt = '帮我检查一下当前项目的结构与改动方案，如果遇到值得留心的反直觉踩坑或架构设计取舍，干完顺手附一张顺带学习卡。'
-  return postLearnAction('ensure_practice_workspace', {}).catch(function () { return null }).then(function (res) {
-    var wsId = (res && res.workspace && res.workspace.workspaceId) || undefined
+  var workspaceId = preferredWorkspaceId
+    ? Promise.resolve(preferredWorkspaceId)
+    : postLearnAction('ensure_practice_workspace', {}).then(function (res) {
+        return (res && res.workspace && res.workspace.workspaceId) || undefined
+      }).catch(function () { return undefined })
+  return workspaceId.then(function (wsId) {
     if (uiWorkspace && typeof uiWorkspace.openWorkspace === 'function' && wsId) {
       uiWorkspace.openWorkspace(wsId, function (sessionId) {
         var binding = (sessions && typeof sessions.binding === 'function' && sessionId) ? sessions.binding(sessionId) : null
@@ -1491,117 +1521,10 @@ function openStarterChatSession(ctx) {
   })
 }
 
-var SIM_OUTCOMES = {
-  idle: {
-    chatBadge: '放在那没点',
-    chatBadgeClass: 'ilp-tag',
-    collapsed: false,
-    wbTitle: '顺带私教 · 一本手账',
-    wbBadge: '手账顶部 +1 · 新抓到未看',
-    wbBadgeClass: 'ilp-tag wait',
-    wbHeading: '直接铺进手账顶部（少点一次直达）',
-    wbLine1: '严选确认属于反直觉踩坑或架构权衡后，自动放到唯一手账最顶部，左琥珀条标为「新抓到 · 未看」',
-    wbLine2: '单会话限频防刷屏；如果以后积压超 3 条，第 4 条起自动收进一行折叠条，绝不淹没已学技能',
-    takeaway: '平时正忙着干活时完全不用管它：高价值经验直接落进同一本手账顶部，闲下来不用跨页搬家，原地就能测。',
-  },
-  coach: {
-    chatBadge: '右侧边聊边测',
-    chatBadgeClass: 'ilp-tag run',
-    collapsed: false,
-    wbTitle: '对话右侧学习栏',
-    wbBadge: '原地升到 2/4 · 零打扰',
-    wbBadgeClass: 'ilp-tag run',
-    wbHeading: '在右边 1 分钟做道盲选题弄透',
-    wbLine1: '只在右侧划开独立抽屉问一题，绝不覆写你底部正在打字的原生对话草稿',
-    wbLine2: '答完自动标为「2/4 讲过一轮」，顺滑留在你的同一本手账里',
-    takeaway: '手头刚好有空时点一下，直接在右侧抽屉 1 分钟摸底学透，不影响主对话流。',
-  },
-  save: {
-    chatBadge: '已标优先留存',
-    chatBadgeClass: 'ilp-tag run',
-    collapsed: false,
-    wbTitle: '顺带私教 · 一本手账',
-    wbBadge: '计入 1/4 留存学习',
-    wbBadgeClass: 'ilp-tag run',
-    wbHeading: '直接转正进手账「学习中」优先列',
-    wbLine1: '不再只是自动抓的「未看」，直接作为你明确要学的技能排进「今日优先吃透」候选',
-    wbLine2: '随时点「10 秒快测」或进新会话 1 对 1 闯关升级到 4/4',
-    takeaway: '眼下赶工没空细读、但一眼认定必须学会的经验，点一下直接标成自己要学的正式项。',
-  },
-  dismiss: {
-    chatBadge: '已学会 · 折成窄条',
-    chatBadgeClass: 'ilp-tag ok',
-    collapsed: true,
-    wbTitle: '顺带私教 · 一本手账',
-    wbBadge: '写入防重抓名单',
-    wbBadgeClass: 'ilp-tag ok',
-    wbHeading: '从手账隐藏，以后同坑不再重复抓',
-    wbLine1: '对话里的卡片立即折成一条细虚线，界面保持清清爽爽',
-    wbLine2: 'cardKey 进入后台去重黑名单，后续对话也不会再反复提醒你早就熟的内容',
-    takeaway: '早就驾轻就熟的东西点一下「已掌握」，当场收起，手账也不会越攒越乱。',
-  },
-}
-
 function makeVisualGuideComponent(React) {
   return function VisualGuide(props) {
     var h = React.createElement
     var isEmpty = !!(props && props.isEmpty)
-    var simTuple = React.useState('idle')
-    var simMode = simTuple[0]
-    var setSimMode = simTuple[1]
-    var toolbarRef = React.useRef(null)
-    var activeSim = SIM_OUTCOMES[simMode] || SIM_OUTCOMES.idle
-    var supportsFocusGroup = typeof HTMLElement !== 'undefined' && ('focusGroup' in HTMLElement.prototype)
-
-    React.useEffect(function () {
-      var bar = toolbarRef.current
-      if (!bar || typeof HTMLElement === 'undefined' || ('focusGroup' in HTMLElement.prototype)) return undefined
-      function onKeyDown(e) {
-        var btns = Array.prototype.slice.call(bar.querySelectorAll('button'))
-        var idx = btns.indexOf(document.activeElement)
-        if (idx === -1) return
-        var next = idx
-        if (e.key === 'ArrowRight') next = (idx + 1) % btns.length
-        else if (e.key === 'ArrowLeft') next = (idx - 1 + btns.length) % btns.length
-        else if (e.key === 'Home') next = 0
-        else if (e.key === 'End') next = btns.length - 1
-        else return
-        e.preventDefault()
-        for (var i = 0; i < btns.length; i += 1) {
-          btns[i].tabIndex = i === next ? 0 : -1
-        }
-        btns[next].focus()
-      }
-      bar.addEventListener('keydown', onKeyDown)
-      return function () { bar.removeEventListener('keydown', onKeyDown) }
-    }, [])
-
-    function makeSimToolbarButton(modeKey, label, extraClass) {
-      var pressed = simMode === modeKey
-      return h('button', {
-        type: 'button',
-        className: 'ilp-sim-btn' + (extraClass ? (' ' + extraClass) : ''),
-        'data-testid': 'ilp-sim-btn-' + modeKey,
-        'aria-pressed': pressed ? 'true' : 'false',
-        tabIndex: supportsFocusGroup ? undefined : (pressed ? 0 : -1),
-        onClick: function () { setSimMode(modeKey) },
-      },
-        h('svg', {
-          className: 'ilp-sim-check',
-          width: 11,
-          height: 11,
-          viewBox: '0 0 16 16',
-          fill: 'none',
-          stroke: 'currentColor',
-          strokeWidth: '2.2',
-          strokeLinecap: 'round',
-          strokeLinejoin: 'round',
-          'aria-hidden': 'true',
-        }, h('path', { d: 'M3.5 8.5l3 3 6-7' })),
-        h('span', null, label),
-      )
-    }
-
     function makeConnectorSvg(key) {
       return h('div', { key: key, className: 'ilp-step-connector ' + key, 'aria-hidden': 'true' },
         h('span', { className: 'ilp-conn-badge' },
@@ -1639,7 +1562,7 @@ function makeVisualGuideComponent(React) {
           }, '收起原理图') : null,
         ),
         h('h2', { className: 'ilp-hero-lead' }, '平时跟 Agent 协作干活，顺手攒下关键经验、10 秒测成自己的本事'),
-        h('p', { className: 'ilp-hero-sub' }, '不用专门抽空上课，也不用跨页搬卡片；严选门禁只在「反直觉踩坑 / 架构权衡」时附卡，直接落进同一本手账。'),
+        h('p', { className: 'ilp-hero-sub' }, '学习卡直接落进同一本手账。单会话限频 · 未看封顶 ' + MAX_AUTO_TRIAGE + ' 条 · 超 ' + MAX_DIRECT_UNREAD + ' 条自动折叠'),
         h('div', { className: 'ilp-onb-cta' },
           h('button', {
             type: 'button',
@@ -1800,7 +1723,7 @@ function makeVisualGuideComponent(React) {
                 ),
               ),
               h('div', { className: 'ilp-delta-node' },
-                makeMasteryMeter(h, 4, '4/4 已吃透'),
+                makeMasteryMeter(h, 2, '2/4 测过'),
               ),
             ),
           ),
@@ -1808,113 +1731,10 @@ function makeVisualGuideComponent(React) {
             h('span', { className: 'ilp-onb-num' }, '03 · 测过才算数'),
             h('h3', { className: 'ilp-onb-step-h' }, '10 秒快测或 1 对 1 闯关'),
           ),
-          h('p', { className: 'ilp-onb-step-p' }, '行内答对盲选题原地升 2/4；彻底吃透要靠新会话换项目追问过关。'),
+          h('p', { className: 'ilp-onb-step-p' }, '行内答对盲选题原地升 2/4；彻底吃透要靠新会话换项目追问升 4/4'),
         ),
       ),
 
-      // Tier 3: Default-Collapsed Native <details> + role="toolbar" focusgroup
-      h('details', { className: 'ilp-sim-disclosure', 'data-testid': 'ilp-welcome-preview' },
-        h('summary', { className: 'ilp-sim-summary', 'data-testid': 'ilp-sim-summary' },
-          h('span', { className: 'ilp-sim-summary-left' },
-            h('svg', {
-              className: 'ilp-summary-chevron',
-              width: 14,
-              height: 14,
-              viewBox: '0 0 16 16',
-              fill: 'none',
-              stroke: 'currentColor',
-              strokeWidth: '1.8',
-              strokeLinecap: 'round',
-              strokeLinejoin: 'round',
-              'aria-hidden': 'true',
-            }, h('path', { d: 'M6 3.5l4.5 4.5-4.5 4.5' })),
-            h('span', null, '想先试试对话里那张小卡片点完会怎样？（点开体验）'),
-          ),
-          h('span', { className: 'ilp-tag' }, '点按实时预览'),
-        ),
-        h('div', { className: 'ilp-sim-body' },
-          h('div', {
-            ref: toolbarRef,
-            className: 'ilp-sim-toolbar',
-            role: 'toolbar',
-            'aria-label': '学习卡按钮效果预览',
-            'aria-controls': 'ilp-sim-outcome-stage',
-            focusgroup: 'toolbar wrap',
-          },
-            h('div', { className: 'ilp-sim-group', role: 'group', 'aria-label': '学习卡操作按钮' },
-              makeSimToolbarButton('coach', '右侧边聊边测', ''),
-              makeSimToolbarButton('save', '标为优先学', ''),
-              makeSimToolbarButton('dismiss', '已掌握，收起', ''),
-            ),
-            h('span', { role: 'separator', 'aria-orientation': 'vertical', className: 'ilp-sim-sep' }),
-            makeSimToolbarButton('idle', '正忙先不管（默认）', 'is-idle'),
-          ),
-          h('div', {
-            id: 'ilp-sim-outcome-stage',
-            className: 'ilp-sim-stage',
-            'data-testid': 'ilp-sim-outcome',
-            'data-mode': simMode,
-            'aria-live': 'polite',
-          },
-            h('div', { className: 'ilp-sim-mini-grid' },
-              h('div', { className: 'ilp-mini-win' },
-                h('div', { className: 'ilp-mini-win-bar' },
-                  h('span', null, '对话窗口里会怎样'),
-                  h('span', { className: activeSim.chatBadgeClass }, activeSim.chatBadge),
-                ),
-                h('div', { className: 'ilp-mini-win-body' },
-                  h('div', { className: 'ilp-mini-prose' }, 'AI 回复：列表滚动卡顿已修好，关键补了一行容器约束。'),
-                  h('div', { className: 'ilp-mini-embed', hidden: activeSim.collapsed },
-                    h('span', { className: 'ilp-mini-embed-title' }, 'flex:1 与 min-height:0 怎么配合才不卡'),
-                    h('div', { className: 'ilp-wf-lines' },
-                      h('span', { className: 'ilp-wf-skel w82' }),
-                      h('span', { className: 'ilp-wf-skel w62' }),
-                    ),
-                    h('div', { className: 'ilp-mini-embed-pills' },
-                      h('span', { className: 'ilp-mini-pill' + (simMode === 'coach' ? ' is-hi' : '') }, '右侧边聊边测'),
-                      h('span', { className: 'ilp-mini-pill' + (simMode === 'save' ? ' is-hi' : '') }, '标为优先学'),
-                      h('span', { className: 'ilp-mini-pill' + (simMode === 'dismiss' ? ' is-hi' : '') }, '已掌握，收起'),
-                    ),
-                  ),
-                  h('div', { className: 'ilp-mini-collapsed', hidden: !activeSim.collapsed },
-                    h('span', null, '已掌握并收起：flex:1 与 min-height:0'),
-                    h('span', null, '重新展开'),
-                  ),
-                ),
-              ),
-              h('div', { className: 'ilp-sim-arrow', 'aria-hidden': 'true' },
-                h('svg', {
-                  width: 16,
-                  height: 16,
-                  viewBox: '0 0 16 16',
-                  fill: 'none',
-                  stroke: 'currentColor',
-                  strokeWidth: '1.6',
-                  strokeLinecap: 'round',
-                  strokeLinejoin: 'round',
-                },
-                  h('path', { d: 'M3 8h9' }),
-                  h('path', { d: 'M9 4l4 4-4 4' }),
-                ),
-              ),
-              h('div', { className: 'ilp-mini-win' },
-                h('div', { className: 'ilp-mini-win-bar' },
-                  h('span', null, activeSim.wbTitle),
-                  h('span', { className: activeSim.wbBadgeClass }, activeSim.wbBadge),
-                ),
-                h('div', { className: 'ilp-mini-win-body' },
-                  h('div', { className: 'ilp-mini-embed' },
-                    h('span', { className: 'ilp-mini-embed-title' }, activeSim.wbHeading),
-                    h('span', { style: { fontSize: '11.5px', color: 'var(--ilp-ink2)' } }, activeSim.wbLine1),
-                    h('span', { style: { fontSize: '11px', color: 'var(--ilp-ink3)' } }, activeSim.wbLine2),
-                  ),
-                ),
-              ),
-            ),
-            h('p', { className: 'ilp-sim-takeaway' }, activeSim.takeaway),
-          ),
-        ),
-      ),
     )
   }
 }
@@ -1962,6 +1782,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
     var quizAnsTuple = React.useState({})
     var quizAnswers = quizAnsTuple[0]
     var setQuizAnswers = quizAnsTuple[1]
+    var [quizPeeks, setQuizPeeks] = React.useState({})
 
     var sprintOpenTuple = React.useState(false)
     var sprintOpen = sprintOpenTuple[0]
@@ -1992,6 +1813,29 @@ function makeWorkbenchComponent(React, ctx, bridge) {
     var setGuideOpen = guideOpenTuple[1]
 
     var intentInputRef = React.useRef(null)
+    var workbenchRef = React.useRef(null)
+
+    React.useEffect(function () {
+      var workbench = workbenchRef.current
+      if (!workbench) return undefined
+      function closeMenus(event) {
+        workbench.querySelectorAll('.ilp-more-menu[open]').forEach(function (menu) {
+          var inside = menu.contains(event.target)
+          if (event.type === 'click' && inside) return
+          menu.open = false
+          if (event.key === 'Escape' && inside) menu.querySelector('summary').focus()
+        })
+      }
+      function handleEscape(event) {
+        if (event.key === 'Escape') closeMenus(event)
+      }
+      document.addEventListener('click', closeMenus)
+      document.addEventListener('keydown', handleEscape)
+      return function () {
+        document.removeEventListener('click', closeMenus)
+        document.removeEventListener('keydown', handleEscape)
+      }
+    }, [])
 
     React.useEffect(function () {
       ensureStyleInjected()
@@ -2084,6 +1928,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
         setOlderUnreadOpen(false)
         setExpandedQuizId(null)
         setQuizAnswers({})
+        setQuizPeeks({})
         setStatusFilter('all')
         setTrackFilter('all')
         setDirectTopic('')
@@ -2220,7 +2065,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
         epistemic: c.epistemic || 'inferred',
         sourceLabel: srcMeta.label + ' · 严选接住',
         masteryTier: 0,
-        masteryLabel: '0/4 新抓到 · 未看',
+        masteryLabel: WORKBENCH_MASTERY_LABELS[0],
         title: c.title,
         why: c.why,
         rejected: c.rejected,
@@ -2245,7 +2090,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
         epistemic: it.epistemic || 'explicit',
         sourceLabel: srcMeta.label + ' · ' + epMeta.label,
         masteryTier: tier,
-        masteryLabel: MASTERY_LABELS[tier] || MASTERY_LABELS[1],
+        masteryLabel: WORKBENCH_MASTERY_LABELS[tier],
         title: it.title,
         why: it.why,
         rejected: it.rejected,
@@ -2255,8 +2100,13 @@ function makeWorkbenchComponent(React, ctx, bridge) {
       }
     })
 
-    var allRows = unreadRows.concat(savedRows)
     var learningRows = savedRows.filter(function (r) { return r.masteryTier >= 1 && r.masteryTier < 4 })
+    var spotlight = snap.spotlight && learningRows.find(function (r) { return r.id === snap.spotlight.id })
+    if (spotlight) {
+      savedRows.splice(savedRows.indexOf(spotlight), 1)
+      savedRows.unshift(spotlight)
+    }
+    var allRows = unreadRows.concat(savedRows)
     var masteredRows = savedRows.filter(function (r) { return r.masteryTier >= 4 })
     var sprintPool = (snap.sprint15m && Array.isArray(snap.sprint15m.stations)) ? snap.sprint15m.stations : []
     var isCompletelyEmpty = allRows.length === 0
@@ -2286,18 +2136,25 @@ function makeWorkbenchComponent(React, ctx, bridge) {
       return true
     })
 
-    var spotlight = (snap.spotlight && learningRows.length > 0)
-      ? (learningRows.find(function (r) { return r.id === snap.spotlight.id }) || learningRows[0])
-      : null
-
     var statText = isCompletelyEmpty
-      ? '手账 0 条 · 随时从下面发起 1 对 1 学习或先看三步原理图'
-      : ('共 ' + allRows.length + ' 条（' + masteredRows.length + ' 已吃透 · ' + unreadRows.length + ' 条新抓到未看）')
+      ? '手账 0 条'
+      : ('共 ' + allRows.length + ' 条 · ' + unreadRows.length + ' 待看 · ' + masteredRows.length + ' 已吃透')
 
     function renderRowMarkup(row) {
       var isUnread = row.kind === 'unread'
       var isExp = expandedQuizId === row.id
       var ans = quizAnswers[row.id] || null
+      var peeked = !!quizPeeks[row.id]
+      var revealed = !!ans || peeked
+      var summary = isUnread ? row.probe || row.why : row.why
+      var isPriority = !isUnread && !!spotlight && row.id === spotlight.id
+
+      function closeMenuAfterAction(event) {
+        if (!event.target.closest('button')) return
+        var menu = event.currentTarget
+        menu.open = false
+        menu.querySelector('summary').focus()
+      }
       var metaLine = [row.trackTitle, row.sourceLabel].filter(Boolean).join(' · ')
 
       return h('div', { key: row.id, className: 'ilp-row-wrap', 'data-testid': 'ilp-row-wrap-' + row.id },
@@ -2310,54 +2167,94 @@ function makeWorkbenchComponent(React, ctx, bridge) {
             makeMasteryMeter(h, row.masteryTier, row.masteryLabel),
           ),
           h('div', { className: 'ilp-row-body' },
-            h('button', {
-              type: 'button',
-              className: 'ilp-row-title-btn',
-              'data-testid': 'ilp-row-title-' + row.id,
-              onClick: function () { setModalItem(row) },
-            }, row.title),
-            row.why ? h('div', { className: 'ilp-row-summary' }, row.why) : null,
+            h('div', { className: 'ilp-row-heading' },
+              h('button', {
+                type: 'button',
+                className: 'ilp-row-title-btn',
+                'data-testid': 'ilp-row-title-' + row.id,
+                onClick: function () { setModalItem(row) },
+              }, row.title),
+              isPriority ? h('span', { className: 'ilp-tag priority', 'data-testid': 'ilp-priority-badge' }, '优先吃透') : null,
+            ),
+            summary ? h('div', { className: 'ilp-row-summary' }, summary) : null,
             metaLine ? h('div', { className: 'ilp-row-sub' }, metaLine) : null,
           ),
           h('div', { className: 'ilp-row-acts' },
-            isUnread ? h(React.Fragment, null,
-              h('button', {
-                type: 'button',
-                className: 'ilp-btn line sm',
-                'data-testid': 'ilp-row-quiz-btn-' + row.id,
-                'aria-expanded': isExp ? 'true' : 'false',
-                onClick: function () { setExpandedQuizId(isExp ? null : row.id) },
-              }, isExp ? '收起快测' : '10 秒快测'),
-              h('button', {
-                type: 'button',
-                className: 'ilp-btn ghost sm',
-                'data-testid': 'ilp-row-drill-' + row.id,
-                onClick: function () { handleDrillRow(row) },
-              }, '去闯关'),
-              h('button', {
-                type: 'button',
-                className: 'ilp-btn ghost sm danger-text',
-                'data-testid': 'ilp-row-del-' + row.id,
-                onClick: function () { handleDeleteUnread(row) },
-              }, '删掉'),
-            ) : h(React.Fragment, null,
-              h('button', {
-                type: 'button',
-                className: 'ilp-btn line sm',
-                'data-testid': 'ilp-row-card-' + row.id,
-                onClick: function () { setModalItem(row) },
-              }, '看手卡'),
-              h('button', {
-                type: 'button',
-                className: 'ilp-btn ghost sm',
-                'data-testid': 'ilp-row-drill-' + row.id,
-                onClick: function () { handleDrillRow(row) },
-              }, row.masteryTier >= 4 ? '换景复测' : '去闯关'),
+            isUnread ? h('button', {
+              type: 'button',
+              className: 'ilp-btn line xs',
+              'data-testid': 'ilp-row-quiz-btn-' + row.id,
+              'aria-expanded': isExp,
+              onClick: function () { setExpandedQuizId(isExp ? null : row.id) },
+            }, isExp ? '收起快测' : '10 秒快测') : h('button', {
+              type: 'button',
+              className: 'ilp-btn line xs',
+              'data-testid': 'ilp-row-card-' + row.id,
+              onClick: function () { setModalItem(row) },
+            }, '看手卡'),
+            h('details', { className: 'ilp-more-menu', 'data-testid': 'ilp-row-more-' + row.id, onClick: closeMenuAfterAction },
+              h('summary', { 'aria-label': '更多操作' },
+                h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'currentColor', 'aria-hidden': 'true' },
+                  h('circle', { cx: 3, cy: 8, r: 1.2 }),
+                  h('circle', { cx: 8, cy: 8, r: 1.2 }),
+                  h('circle', { cx: 13, cy: 8, r: 1.2 }),
+                ),
+              ),
+              h('div', { className: 'ilp-more-pop' },
+                h('button', {
+                  type: 'button',
+                  className: 'ilp-btn ghost xs',
+                  'data-testid': 'ilp-row-drill-' + row.id,
+                  'data-action-priority': isPriority ? 'true' : undefined,
+                  onClick: function () { handleDrillRow(row) },
+                }, row.masteryTier >= 4 ? '换景复测' : '去 1 对 1 闯关'),
+                isUnread ? h('button', {
+                  type: 'button',
+                  className: 'ilp-btn ghost xs',
+                  'data-testid': 'ilp-row-card-' + row.id,
+                  onClick: function () { setModalItem(row) },
+                }, '看经验手卡') : null,
+                isUnread ? h('button', {
+                  type: 'button',
+                  className: 'ilp-btn ghost xs hover-danger',
+                  'data-testid': 'ilp-row-del-' + row.id,
+                  onClick: function () { handleDeleteUnread(row) },
+                }, '从手账移除') : null,
+              ),
             ),
           ),
         ),
         isUnread && isExp ? h('div', { className: 'ilp-inline-quiz', 'data-testid': 'ilp-inline-quiz-' + row.id },
-          h('div', { className: 'ilp-compare-grid' },
+          h('div', { className: 'ilp-quiz-head' },
+            h('div', { className: 'ilp-quiz-q' }, row.quiz.question),
+            !revealed ? h('button', {
+              type: 'button',
+              className: 'ilp-btn ghost xs',
+              'data-testid': 'ilp-inline-peek-' + row.id,
+              onClick: function () {
+                setQuizPeeks(function (prev) { return Object.assign({}, prev, { [row.id]: true }) })
+              },
+            }, '直接看结论') : null,
+          ),
+          renderBlindOptions(h, row.quiz, 'ilp-inline-opt-' + row.id + '-', ans && ans.key, revealed, function (opt) {
+            setQuizAnswers(function (prev) {
+              return Object.assign({}, prev, { [row.id]: {
+                key: opt.key,
+                ok: !!opt.correct,
+                fb: opt.feedback || row.why,
+              } })
+            })
+          }),
+          ans ? h('div', { className: 'ilp-quiz-fb', 'data-testid': 'ilp-inline-fb-' + row.id, 'aria-live': 'polite' },
+            h('span', { style: { flex: '1 1 200px' } }, ans.ok ? '答对了。' : '答错了。', ans.fb),
+            h('button', {
+              type: 'button',
+              className: 'ilp-btn line xs',
+              'data-testid': 'ilp-inline-upgrade-' + row.id,
+              onClick: function () { handleUpgradeInlineQuiz(row, ans) },
+            }, '记入已测 · 升至 2/4'),
+          ) : null,
+          revealed ? h('div', { className: 'ilp-compare-grid' },
             h('div', { className: 'ilp-compare-card good' },
               h('div', { className: 'ilp-compare-k' }, '核心取舍'),
               row.why || '已基于当前项目约束选择更稳妥方案。',
@@ -2366,39 +2263,6 @@ function makeWorkbenchComponent(React, ctx, bridge) {
               h('div', { className: 'ilp-compare-k' }, '避开的坑'),
               row.rejected || '已排除脆弱或高维护成本备选方案。',
             ),
-          ),
-          h('div', { className: 'ilp-quiz-q' }, row.quiz.question),
-          h('div', { className: 'ilp-quiz-opts' },
-            row.quiz.options.map(function (opt) {
-              var cls = 'ilp-quiz-opt'
-              if (ans && ans.key === opt.key) cls += opt.correct ? ' is-correct' : ' is-wrong'
-              return h('button', {
-                key: opt.key,
-                type: 'button',
-                className: cls,
-                'data-testid': 'ilp-inline-opt-' + row.id + '-' + opt.key,
-                onClick: function () {
-                  var fb = opt.feedback || (opt.correct ? ('答对了：' + (row.why || '')) : ('再核对一下核心依据：' + (row.why || '')))
-                  setQuizAnswers(function (prev) {
-                    var next = Object.assign({}, prev)
-                    next[row.id] = { key: opt.key, ok: !!opt.correct, fb: fb }
-                    return next
-                  })
-                },
-              },
-                h('span', { className: 'ilp-opt-key' }, opt.key),
-                h('span', { className: 'ilp-opt-body' }, opt.label),
-              )
-            }),
-          ),
-          ans ? h('div', { className: 'ilp-quiz-fb', 'data-testid': 'ilp-inline-fb-' + row.id },
-            h('span', { style: { flex: '1 1 200px' } }, ans.fb),
-            h('button', {
-              type: 'button',
-              className: 'ilp-btn solid sm',
-              'data-testid': 'ilp-inline-upgrade-' + row.id,
-              onClick: function () { handleUpgradeInlineQuiz(row, ans) },
-            }, '原地记为 2/4 讲过一轮'),
           ) : null,
         ) : null,
       )
@@ -2407,7 +2271,6 @@ function makeWorkbenchComponent(React, ctx, bridge) {
     function renderOverflowBar(extraCount) {
       return h('div', { className: 'ilp-overflow-bar', 'data-testid': 'ilp-overflow-bar' },
         h('div', { className: 'ilp-overflow-msg' },
-          h('span', { className: 'ilp-amber-dot', 'aria-hidden': 'true' }),
           h('span', null,
             '还有 ',
             h('strong', null, String(extraCount) + ' 条'),
@@ -2424,7 +2287,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
           }, olderUnreadOpen ? ('收起较早的 ' + extraCount + ' 条未看') : ('展开其余 ' + extraCount + ' 条')),
           h('button', {
             type: 'button',
-            className: 'ilp-btn ghost sm danger-text',
+            className: 'ilp-btn ghost xs hover-danger',
             'data-testid': 'ilp-clear-older-unread',
             onClick: handleClearOlderUnread,
           }, '清掉这 ' + extraCount + ' 条旧未看'),
@@ -2434,14 +2297,10 @@ function makeWorkbenchComponent(React, ctx, bridge) {
 
     function renderDirectStudyBox() {
       return h('form', {
-        className: 'ilp-intent-box',
+        className: 'ilp-direct-island',
         'data-testid': 'ilp-direct-study',
         onSubmit: handleStartDirectStudy,
       },
-        h('div', { className: 'ilp-intent-top' },
-          h('span', { className: 'ilp-intent-label' }, '直接开启 1 对 1 专心学习'),
-          h('span', { className: 'ilp-intent-hint' }, '不必挑卡片，第 1 轮先出 1 道盲选题摸底'),
-        ),
         h('div', { className: 'ilp-intent-main' },
           h('input', {
             ref: intentInputRef,
@@ -2449,31 +2308,34 @@ function makeWorkbenchComponent(React, ctx, bridge) {
             className: 'ilp-intent-input',
             'data-testid': 'ilp-direct-topic-input',
             'aria-label': '输入想专心学习的主题',
-            placeholder: '想顺手弄懂什么？填个问题或点下方主题…',
+            placeholder: '自己输入话题专心闯关，或点下方尝试推荐…',
             value: directTopic,
             onChange: function (e) { setDirectTopic(e.target.value) },
           }),
           h('div', { className: 'ilp-intent-controls' },
-            workspaces.length > 0 ? h('select', {
+            h('select', {
               className: 'ilp-ws-pill',
               'data-testid': 'ilp-direct-ws-select',
               'aria-label': '选择学习关联的工作区',
               value: effectiveWsId || '',
+              disabled: workspaces.length === 0,
               onChange: function (e) { setSelectedWsId(e.target.value) },
             },
+              workspaces.length === 0 ? h('option', { value: '' }, '练习工作区') : null,
               workspaces.map(function (ws) {
                 return h('option', { key: ws.id, value: ws.id }, ws.name || ws.id)
               }),
-            ) : null,
+            ),
             h('button', {
               type: 'submit',
-              className: 'ilp-btn solid',
+              className: isCompletelyEmpty && !directTopic.trim() ? 'ilp-btn line sm' : 'ilp-btn solid sm',
               'data-testid': 'ilp-direct-start-btn',
               disabled: startingDirect,
-            }, startingDirect ? '正在开启…' : '开启专心闯关 ->'),
+            }, startingDirect ? '开启中…' : '开启专心闯关'),
           ),
         ),
         h('div', { className: 'ilp-chip-row' },
+          h('span', { className: 'ilp-chip-prefix' }, '尝试推荐'),
           DIRECT_TOPICS.map(function (chip, idx) {
             return h('button', {
               key: String(idx),
@@ -2511,39 +2373,37 @@ function makeWorkbenchComponent(React, ctx, bridge) {
       filteredRows.forEach(function (r) { sheetChildren.push(renderRowMarkup(r)) })
     }
 
-    return h('div', { className: 'ilp-wb', 'data-testid': 'ilp-workbench' },
+    return h('div', { className: 'ilp-wb', ref: workbenchRef, 'data-testid': 'ilp-workbench' },
       h('div', { className: 'ilp-wb-inner' },
-        // Calm Header
         h('header', { className: 'ilp-header' },
-          h('div', { className: 'ilp-toprow' },
-            h('span', { className: 'ilp-eyebrow' }, '平时协作攒经验 · 一本手账零搬运'),
-            h('div', { className: 'ilp-header-acts' },
-              savedRows.length > 0 ? h('button', {
-                type: 'button',
-                className: 'ilp-btn ghost sm',
-                'data-testid': 'ilp-export-notes-btn',
-                onClick: handleExportNotes,
-              }, '导出学习笔记') : null,
-              !isCompletelyEmpty ? h('button', {
-                type: 'button',
-                className: 'ilp-btn ghost sm',
-                'data-testid': 'ilp-reset-empty-btn',
-                onClick: handleResetEmpty,
-              }, '清空') : null,
-            ),
-          ),
           h('div', { className: 'ilp-title-row' },
             h('h1', { className: 'ilp-h1' }, '顺带私教'),
             h('span', { className: 'ilp-summary', 'data-testid': 'ilp-summary-line' }, statText),
+          ),
+          h('div', { className: 'ilp-header-acts' },
             !isCompletelyEmpty ? h('button', {
               type: 'button',
-              className: guideOpen ? 'ilp-btn line xs' : 'ilp-btn soft xs',
+              className: 'ilp-btn ghost xs',
               'data-testid': 'ilp-toggle-guide-btn',
-              'aria-expanded': guideOpen ? 'true' : 'false',
+              'aria-expanded': guideOpen,
               onClick: function () { setGuideOpen(function (v) { return !v }) },
-            }, guideOpen ? '收起原理图' : '工作原理图') : null,
+            }, guideOpen ? '收起原理' : '工作原理') : null,
+            savedRows.length > 0 ? h('button', {
+              type: 'button',
+              className: 'ilp-btn ghost xs',
+              'data-testid': 'ilp-export-notes-btn',
+              onClick: handleExportNotes,
+            }, '导出笔记') : null,
+            !isCompletelyEmpty ? h('button', {
+              type: 'button',
+              className: 'ilp-btn ghost xs hover-danger',
+              'data-testid': 'ilp-reset-empty-btn',
+              onClick: handleResetEmpty,
+            }, '清空') : null,
           ),
         ),
+
+        renderDirectStudyBox(),
 
         isPreviewSamples && allRows.length > 0 ? h('div', { className: 'ilp-preview-banner', 'data-testid': 'ilp-preview-banner' },
           h('span', null, '当前展示的是示例效果（不耗 Token）。看完可随时恢复初始空页面，再在平时对话里慢慢攒自己的手账。'),
@@ -2555,9 +2415,6 @@ function makeWorkbenchComponent(React, ctx, bridge) {
           }, '恢复初始空页面'),
         ) : null,
 
-        // Unified Top 1-on-1 Study Intent Box (never blocked by unread cards)
-        renderDirectStudyBox(),
-
         // Visual Onboarding / On-Demand Principle Diagram
         (isCompletelyEmpty || guideOpen)
           ? (isCompletelyEmpty
@@ -2565,7 +2422,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
                   h(VisualGuide, {
                     isEmpty: true,
                     onStartChat: function () {
-                      openStarterChatSession(ctx).catch(function (err) {
+                      openStarterChatSession(ctx, effectiveWsId).catch(function (err) {
                         showToast('打开会话失败：' + err.message, false)
                       })
                     },
@@ -2575,41 +2432,12 @@ function makeWorkbenchComponent(React, ctx, bridge) {
               : h(VisualGuide, {
                   isEmpty: false,
                   onStartChat: function () {
-                    openStarterChatSession(ctx).catch(function (err) {
+                    openStarterChatSession(ctx, effectiveWsId).catch(function (err) {
                       showToast('打开会话失败：' + err.message, false)
                     })
                   },
                   onClose: function () { setGuideOpen(false) },
                 }))
-          : null,
-
-        // Plan A Unique Spotlight Card (when learning items exist under 'all' view)
-        (allRows.length > 0 && spotlight && activeStatus === 'all' && activeTrack === 'all')
-          ? h('section', { className: 'ilp-spotlight', 'data-testid': 'ilp-spotlight' },
-              h('div', { style: { minWidth: 0 } },
-                h('div', { className: 'ilp-spot-meta' },
-                  h('span', null, '今日优先吃透'),
-                  h('span', null, '·'),
-                  makeMasteryMeter(h, spotlight.masteryTier, spotlight.masteryLabel),
-                ),
-                h('h2', { className: 'ilp-spot-title' }, spotlight.title),
-                spotlight.why ? h('p', { className: 'ilp-spot-why' }, spotlight.why) : null,
-              ),
-              h('div', { className: 'ilp-spot-acts' },
-                h('button', {
-                  type: 'button',
-                  className: 'ilp-btn solid sm',
-                  'data-testid': 'ilp-start-deep-learn',
-                  onClick: function () { handleDrillRow(spotlight) },
-                }, '3 分钟闯关升级'),
-                h('button', {
-                  type: 'button',
-                  className: 'ilp-btn line sm',
-                  'data-testid': 'ilp-open-evidence-modal',
-                  onClick: function () { setModalItem(spotlight) },
-                }, '看经验手卡'),
-              ),
-            )
           : null,
 
         // Plan A Toolbar (Filter Pills + Action Triggers, NO parallel tabs)
@@ -2628,10 +2456,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
               'data-testid': 'ilp-filter-unread',
               'aria-pressed': activeStatus === 'unread' ? 'true' : 'false',
               onClick: function () { setStatusFilter('unread') },
-            },
-              h('span', { className: 'ilp-amber-dot', 'aria-hidden': 'true' }),
-              '新抓到未看 · ' + unreadRows.length,
-            ) : null,
+            }, '待看 · ' + unreadRows.length) : null,
             learningRows.length > 0 ? h('button', {
               type: 'button',
               className: 'ilp-filter-pill',
@@ -2646,20 +2471,32 @@ function makeWorkbenchComponent(React, ctx, bridge) {
               'aria-pressed': activeStatus === 'mastered' ? 'true' : 'false',
               onClick: function () { setStatusFilter('mastered') },
             }, '已吃透 · ' + masteredRows.length) : null,
+            populatedTrackMeta.length >= 2 ? h('select', {
+              className: 'ilp-track-select',
+              'data-testid': 'ilp-track-select',
+              'aria-label': '按能力分类筛选',
+              value: activeTrack,
+              onChange: function (e) { setTrackFilter(e.target.value) },
+            },
+              h('option', { value: 'all' }, '全部分类'),
+              populatedTrackMeta.map(function (tr) {
+                return h('option', { key: tr.id, value: tr.id }, tr.title + ' (' + tr.count + ')')
+              }),
+            ) : null,
           ),
           h('div', { className: 'ilp-toolbar-acts' },
             unreadRows.length > 0 ? h('button', {
               type: 'button',
-              className: 'ilp-btn ghost sm danger-text',
+              className: 'ilp-btn ghost xs hover-danger',
               'data-testid': 'ilp-triage-clear-all',
               onClick: handleClearAllUnread,
-            }, '清掉全部未看 (' + unreadRows.length + ')') : null,
+            }, '清空待看') : null,
             sprintPool.length >= 2 ? h('button', {
               type: 'button',
-              className: 'ilp-btn indigo-line sm',
+              className: 'ilp-btn line xs',
               'data-testid': 'ilp-sprint-open-btn',
               onClick: handleOpenSprintModal,
-            }, '连抽 ' + sprintPool.length + ' 条考考我 · 15m') : null,
+            }, '连抽 ' + sprintPool.length + ' 条复盘') : null,
           ),
         ) : null,
 
@@ -2678,29 +2515,6 @@ function makeWorkbenchComponent(React, ctx, bridge) {
 
         // Unified Single Ledger Sheet (Unread at Top + >3 Overflow Fold + Saved Items Below; ZERO 0/0 empty shells!)
         allRows.length > 0 ? h('section', { className: 'ilp-sheet', 'data-testid': 'ilp-sheet', 'aria-label': '一本手账列表' },
-          h('div', { className: 'ilp-sheet-head' },
-            h('span', { className: 'ilp-sheet-title' }, '一本手账（AI 严选抓回的排最上；平时直铺，超 ' + MAX_DIRECT_UNREAD + ' 条自动折叠旧未看）'),
-            h('span', { className: 'ilp-guard-pill' }, '严选门禁：单会话限频 · 未看封顶 ' + MAX_AUTO_TRIAGE + ' 条'),
-          ),
-          populatedTrackMeta.length >= 2 ? h('div', { className: 'ilp-track-pills', role: 'group', 'aria-label': '按能力分类筛选' },
-            h('button', {
-              type: 'button',
-              className: 'ilp-track-pill',
-              'data-testid': 'ilp-track-pill-all',
-              'aria-pressed': activeTrack === 'all' ? 'true' : 'false',
-              onClick: function () { setTrackFilter('all') },
-            }, '全部分类'),
-            populatedTrackMeta.map(function (tr) {
-              return h('button', {
-                key: tr.id,
-                type: 'button',
-                className: 'ilp-track-pill',
-                'data-testid': 'ilp-track-pill-' + tr.id,
-                'aria-pressed': activeTrack === tr.id ? 'true' : 'false',
-                onClick: function () { setTrackFilter(tr.id) },
-              }, tr.title + ' (' + tr.count + ')')
-            }),
-          ) : null,
           sheetChildren.length > 0
             ? sheetChildren
             : h('div', { className: 'ilp-empty-sheet' }, '当前筛选条件下暂无条目。'),
@@ -2814,7 +2628,11 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
     var feedback = feedbackTuple[0]
     var setFeedback = feedbackTuple[1]
 
+    var [stripAns, setStripAns] = React.useState(null)
+    var [stripPeeked, setStripPeeked] = React.useState(false)
+    var [stripSaveError, setStripSaveError] = React.useState('')
     var detailsRef = React.useRef(null)
+    var stripRequestRef = React.useRef(null)
 
     var isStreaming = Boolean(props && props.streaming)
     var parsed = isStreaming ? null : parseShieldFence(props && props.code)
@@ -2829,6 +2647,13 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
       }),
     )
     var isCaptured = Boolean(savedLocal || explicitInSnap)
+
+    React.useEffect(function () {
+      stripRequestRef.current = null
+      setStripAns(null)
+      setStripPeeked(false)
+      setStripSaveError('')
+    }, [cardKey])
 
     React.useEffect(function () {
       ensureStyleInjected()
@@ -2861,7 +2686,7 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
     }, [openAfterRestore, isDismissed])
 
     var psHeader = h('div', { className: 'ilp-ps-head' },
-      h('span', { className: 'ilp-ps-label' }, '附 · 顺带补充（非本轮主回复）'),
+      h('span', { className: 'ilp-ps-label' }, '附 · 顺带补充'),
       h('span', { className: 'ilp-ps-line', 'aria-hidden': 'true' }),
       h('span', { className: 'ilp-ps-archive' }, '已直接落进手账顶部，忙时不用管'),
     )
@@ -2937,6 +2762,31 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
       bridge.runAction('dismiss_card', { cardKey: cardKey, title: parsed.title, restore: false }).catch(function () {})
     }
 
+    function recordStripAnswer(ans) {
+      if (stripRequestRef.current) return
+      setStripSaveError('')
+      var request = bridge.runAction('record_micro_drill', {
+        card: parsed,
+        correct: ans.ok,
+        toTier: 2,
+        selectedKey: ans.key,
+        evidenceNote: '在聊天卡片快测选择 ' + ans.key + (ans.ok ? '，答对。' : '，初选有误。') + ans.fb,
+      })
+      stripRequestRef.current = request
+      request.then(function () {
+        if (stripRequestRef.current === request) {
+          setFeedback('快测已记入手账')
+          stripRequestRef.current = null
+        }
+      }).catch(function (err) {
+        if (stripRequestRef.current === request) {
+          setStripSaveError('快测记录失败：' + err.message)
+          stripRequestRef.current = null
+        }
+      })
+    }
+
+    var stripRevealed = !!stripAns || stripPeeked
     return h('div', { className: 'ilp-fence is-shield' },
       psHeader,
       h('details', {
@@ -2952,12 +2802,35 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
             h('span', { className: 'ilp-strip-topic' }, parsed.title),
           ),
           h('span', { className: 'ilp-strip-hint' },
-            h('span', { className: 'ilp-hint-closed' }, '点开复习'),
+            h('span', { className: 'ilp-hint-closed' }, '点开自测'),
             h('span', { className: 'ilp-hint-open' }, '收起'),
           ),
         ),
         h('div', { className: 'ilp-strip-body' },
-          h('div', { className: 'ilp-facts-compact' },
+          h('div', { className: 'ilp-quiz-head' },
+            h('div', { className: 'ilp-quiz-q' }, parsed.quiz.question),
+            !stripRevealed ? h('button', {
+              type: 'button',
+              className: 'ilp-quiet-btn is-ghost',
+              'data-testid': 'ilp-shield-peek-btn',
+              onClick: function () { setStripPeeked(true) },
+            }, '直接看结论') : null,
+          ),
+          renderBlindOptions(h, parsed.quiz, 'ilp-shield-opt-', stripAns && stripAns.key, stripRevealed, function (opt) {
+            var ans = { key: opt.key, ok: !!opt.correct, fb: opt.feedback || parsed.why }
+            setStripAns(ans)
+            recordStripAnswer(ans)
+          }),
+          stripAns ? h('div', { className: 'ilp-quiz-fb', 'aria-live': 'polite' },
+            h('span', null, stripAns.ok ? '答对了。' : '答错了。', stripAns.fb),
+            stripSaveError ? h('button', {
+              type: 'button',
+              className: 'ilp-quiet-btn',
+              onClick: function () { recordStripAnswer(stripAns) },
+            }, '重试记录') : null,
+            stripSaveError ? h('span', null, stripSaveError) : null,
+          ) : null,
+          stripRevealed ? h('div', { className: 'ilp-facts-compact' },
             h('div', null,
               h('span', { className: 'ilp-fact-k' }, '为什么这么做：'),
               parsed.why,
@@ -2966,11 +2839,7 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
               h('span', { className: 'ilp-fact-k' }, '避开的坑：'),
               parsed.rejected,
             ),
-            h('div', { className: 'ilp-probe-inline' },
-              h('span', { className: 'ilp-fact-k' }, '顺手想一下：'),
-              parsed.probe,
-            ),
-          ),
+          ) : null,
           h('div', { className: 'ilp-acts-quiet' },
             h('button', {
               type: 'button',
@@ -3233,6 +3102,8 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
     var resultTuple = React.useState(null)
     var drillResult = resultTuple[0]
     var setDrillResult = resultTuple[1]
+    var [drawerPeeked, setDrawerPeeked] = React.useState(false)
+    var drillRequestRef = React.useRef(null)
 
     React.useEffect(function () {
       ensureStyleInjected()
@@ -3240,6 +3111,8 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
         setStoreTick(function (v) { return v + 1 })
         setSelectedKey(null)
         setDrillResult(null)
+        setDrawerPeeked(false)
+        drillRequestRef.current = null
       })
       return off
     }, [])
@@ -3261,29 +3134,30 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
 
     var quiz = card.quiz || sanitizeQuizBlock(null, card.title, card.why, card.rejected, card.probe)
     var chosenOpt = quiz.options.find(function (o) { return o.key === selectedKey }) || null
+    var revealed = !!chosenOpt || drawerPeeked
 
     function handleAnswer(opt) {
+      if (drillRequestRef.current) return
       setSelectedKey(opt.key)
-      bridge.runAction('record_micro_drill', {
+      setDrillResult(null)
+      var request = bridge.runAction('record_micro_drill', {
         itemId: card.id || undefined,
         card: card,
         correct: !!opt.correct,
         selectedKey: opt.key,
         evidenceNote: opt.correct
-          ? ('在右栏 90s 小灶选出 ' + opt.key + '，准确说出「' + card.title + '」取舍依据与被排除坑点。')
-          : ('完成右栏 90s 小灶点拨（初选 ' + opt.key + '），已对照纠正「' + card.title + '」的盲区边界。'),
-      }).then(function (res) {
-        setDrillResult({
-          correct: !!opt.correct,
-          feedback: opt.feedback || (opt.correct ? card.why : ('正确取舍依据：' + card.why)),
-          toTier: (res && res.toTier) || (opt.correct ? 3 : 2),
-        })
+          ? ('在右侧学习栏盲测选出正确项 ' + opt.key + '。')
+          : ('在右侧学习栏初选 ' + opt.key + ' 有误，已展示正确选项与取舍依据。'),
+      })
+      drillRequestRef.current = request
+      request.then(function (res) {
+        if (drillRequestRef.current !== request) return
+        setDrillResult({ toTier: (res && res.toTier) || (opt.correct ? 3 : 2) })
+        drillRequestRef.current = null
       }).catch(function (err) {
-        setDrillResult({
-          correct: !!opt.correct,
-          feedback: opt.feedback || card.why,
-          error: err.message,
-        })
+        if (drillRequestRef.current !== request) return
+        setDrillResult({ error: err.message })
+        drillRequestRef.current = null
       })
     }
 
@@ -3304,33 +3178,40 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
           }, '收起'),
         ),
         h('h3', { className: 'ilp-card-title' }, card.title),
-        h('div', { className: 'ilp-drawer-q' }, quiz.question),
-        h('div', { className: 'ilp-quiz-opts' },
-          quiz.options.map(function (opt) {
-            var cls = 'ilp-quiz-opt'
-            if (selectedKey === opt.key) {
-              cls += opt.correct ? ' is-correct' : ' is-wrong'
-            }
-            return h('button', {
-              key: opt.key,
-              type: 'button',
-              className: cls,
-              'data-testid': 'ilp-drawer-opt-' + opt.key,
-              onClick: function () { handleAnswer(opt) },
-            },
-              h('span', { className: 'ilp-opt-key' }, opt.key),
-              h('span', { className: 'ilp-opt-body' }, opt.label),
-            )
-          }),
+        h('div', { className: 'ilp-drawer-q ilp-quiz-head' },
+          h('div', { className: 'ilp-quiz-q' }, quiz.question),
+          !revealed ? h('button', {
+            type: 'button',
+            className: 'ilp-btn ghost xs',
+            'data-testid': 'ilp-drawer-peek-btn',
+            onClick: function () { setDrawerPeeked(true) },
+          }, '直接看结论') : null,
         ),
-        drillResult ? h('div', { className: 'ilp-drawer-fb', 'data-testid': 'ilp-drawer-feedback' },
-          h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' } },
-            h('span', { className: 'ilp-tag ' + (drillResult.correct ? 'ok' : 'wait') },
-              drillResult.correct ? '答对了' : '再看一眼关键点',
+        renderBlindOptions(h, quiz, 'ilp-drawer-opt-', selectedKey, revealed, handleAnswer),
+        revealed ? h('div', { className: 'ilp-drawer-fb', 'data-testid': 'ilp-drawer-feedback', 'aria-live': 'polite' },
+          chosenOpt ? h('div', { className: 'ilp-card-acts' },
+            h('span', { className: 'ilp-tag ' + (chosenOpt.correct ? 'ok' : 'wait') },
+              chosenOpt.correct ? '答对了' : '再看一眼关键点',
             ),
-            makeMasteryMeter(h, drillResult.toTier || (drillResult.correct ? 3 : 2)),
+            drillResult && drillResult.toTier ? makeMasteryMeter(h, drillResult.toTier) : null,
+          ) : null,
+          chosenOpt && chosenOpt.feedback ? h('p', null, chosenOpt.feedback) : null,
+          drillResult && drillResult.error ? h('div', null,
+            h('p', null, '快测记录失败：' + drillResult.error),
+            h('button', {
+              type: 'button',
+              className: 'ilp-btn line xs',
+              onClick: function () { handleAnswer(chosenOpt) },
+            }, '重试记录'),
+          ) : null,
+          h('div', null,
+            h('span', { className: 'ilp-compare-k' }, '核心取舍：'),
+            card.why,
           ),
-          h('p', null, drillResult.feedback || (chosenOpt && chosenOpt.feedback) || card.why),
+          h('div', null,
+            h('span', { className: 'ilp-compare-k' }, '避开的坑：'),
+            card.rejected,
+          ),
           h('div', { className: 'ilp-card-acts' },
             h('button', {
               type: 'button',

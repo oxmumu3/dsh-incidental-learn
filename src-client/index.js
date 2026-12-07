@@ -4,6 +4,7 @@
 
 var VIEW_URL = '/api/incidental_learn/view'
 var ACTION_URL = '/api/incidental_learn/action'
+var WORKBENCH_MASTERY_LABELS = ['0/4 待看', '1/4 已记下', '2/4 测过', '3/4 能复述', '4/4 已吃透']
 
 function loadReact() {
   try {
@@ -165,6 +166,29 @@ function makeMasteryMeter(h, tier, customLabel) {
       h('span', null),
     ),
     h('span', { className: 'ilp-meter-label' }, label),
+  )
+}
+
+function renderBlindOptions(h, quiz, testIdPrefix, selectedKey, revealed, onPick) {
+  return h('div', { className: 'ilp-quiz-opts' },
+    quiz.options.map(function (opt) {
+      var cls = 'ilp-quiz-opt'
+      if (selectedKey === opt.key) cls += opt.correct ? ' is-correct' : ' is-wrong'
+      else if (selectedKey && opt.correct) cls += ' is-correct-hint'
+      return h('button', {
+        key: opt.key,
+        type: 'button',
+        className: cls,
+        'data-testid': testIdPrefix + opt.key,
+        'aria-pressed': selectedKey === opt.key,
+        'aria-label': opt.key + ' ' + opt.label + (selectedKey && opt.correct ? '（正确选项）' : ''),
+        disabled: revealed,
+        onClick: function () { onPick(opt) },
+      },
+        h('span', { className: 'ilp-opt-key' }, opt.key),
+        h('span', { className: 'ilp-opt-body' }, opt.label),
+      )
+    }),
   )
 }
 
@@ -492,7 +516,7 @@ function makeSprintDialog(React) {
   }
 }
 
-function openStarterChatSession(ctx) {
+function openStarterChatSession(ctx, preferredWorkspaceId) {
   var layout = getHostService(ctx, 'layout')
   if (layout && typeof layout.selectPanel === 'function') {
     try { layout.selectPanel(null) } catch (_e) {}
@@ -501,8 +525,12 @@ function openStarterChatSession(ctx) {
   var sessions = getHostService(ctx, 'sessions')
   var conv = getHostService(ctx, 'conversation') || getHostService(ctx, 'conversations')
   var starterPrompt = '帮我检查一下当前项目的结构与改动方案，如果遇到值得留心的反直觉踩坑或架构设计取舍，干完顺手附一张顺带学习卡。'
-  return postLearnAction('ensure_practice_workspace', {}).catch(function () { return null }).then(function (res) {
-    var wsId = (res && res.workspace && res.workspace.workspaceId) || undefined
+  var workspaceId = preferredWorkspaceId
+    ? Promise.resolve(preferredWorkspaceId)
+    : postLearnAction('ensure_practice_workspace', {}).then(function (res) {
+        return (res && res.workspace && res.workspace.workspaceId) || undefined
+      }).catch(function () { return undefined })
+  return workspaceId.then(function (wsId) {
     if (uiWorkspace && typeof uiWorkspace.openWorkspace === 'function' && wsId) {
       uiWorkspace.openWorkspace(wsId, function (sessionId) {
         var binding = (sessions && typeof sessions.binding === 'function' && sessionId) ? sessions.binding(sessionId) : null
@@ -518,117 +546,10 @@ function openStarterChatSession(ctx) {
   })
 }
 
-var SIM_OUTCOMES = {
-  idle: {
-    chatBadge: '放在那没点',
-    chatBadgeClass: 'ilp-tag',
-    collapsed: false,
-    wbTitle: '顺带私教 · 一本手账',
-    wbBadge: '手账顶部 +1 · 新抓到未看',
-    wbBadgeClass: 'ilp-tag wait',
-    wbHeading: '直接铺进手账顶部（少点一次直达）',
-    wbLine1: '严选确认属于反直觉踩坑或架构权衡后，自动放到唯一手账最顶部，左琥珀条标为「新抓到 · 未看」',
-    wbLine2: '单会话限频防刷屏；如果以后积压超 3 条，第 4 条起自动收进一行折叠条，绝不淹没已学技能',
-    takeaway: '平时正忙着干活时完全不用管它：高价值经验直接落进同一本手账顶部，闲下来不用跨页搬家，原地就能测。',
-  },
-  coach: {
-    chatBadge: '右侧边聊边测',
-    chatBadgeClass: 'ilp-tag run',
-    collapsed: false,
-    wbTitle: '对话右侧学习栏',
-    wbBadge: '原地升到 2/4 · 零打扰',
-    wbBadgeClass: 'ilp-tag run',
-    wbHeading: '在右边 1 分钟做道盲选题弄透',
-    wbLine1: '只在右侧划开独立抽屉问一题，绝不覆写你底部正在打字的原生对话草稿',
-    wbLine2: '答完自动标为「2/4 讲过一轮」，顺滑留在你的同一本手账里',
-    takeaway: '手头刚好有空时点一下，直接在右侧抽屉 1 分钟摸底学透，不影响主对话流。',
-  },
-  save: {
-    chatBadge: '已标优先留存',
-    chatBadgeClass: 'ilp-tag run',
-    collapsed: false,
-    wbTitle: '顺带私教 · 一本手账',
-    wbBadge: '计入 1/4 留存学习',
-    wbBadgeClass: 'ilp-tag run',
-    wbHeading: '直接转正进手账「学习中」优先列',
-    wbLine1: '不再只是自动抓的「未看」，直接作为你明确要学的技能排进「今日优先吃透」候选',
-    wbLine2: '随时点「10 秒快测」或进新会话 1 对 1 闯关升级到 4/4',
-    takeaway: '眼下赶工没空细读、但一眼认定必须学会的经验，点一下直接标成自己要学的正式项。',
-  },
-  dismiss: {
-    chatBadge: '已学会 · 折成窄条',
-    chatBadgeClass: 'ilp-tag ok',
-    collapsed: true,
-    wbTitle: '顺带私教 · 一本手账',
-    wbBadge: '写入防重抓名单',
-    wbBadgeClass: 'ilp-tag ok',
-    wbHeading: '从手账隐藏，以后同坑不再重复抓',
-    wbLine1: '对话里的卡片立即折成一条细虚线，界面保持清清爽爽',
-    wbLine2: 'cardKey 进入后台去重黑名单，后续对话也不会再反复提醒你早就熟的内容',
-    takeaway: '早就驾轻就熟的东西点一下「已掌握」，当场收起，手账也不会越攒越乱。',
-  },
-}
-
 function makeVisualGuideComponent(React) {
   return function VisualGuide(props) {
     var h = React.createElement
     var isEmpty = !!(props && props.isEmpty)
-    var simTuple = React.useState('idle')
-    var simMode = simTuple[0]
-    var setSimMode = simTuple[1]
-    var toolbarRef = React.useRef(null)
-    var activeSim = SIM_OUTCOMES[simMode] || SIM_OUTCOMES.idle
-    var supportsFocusGroup = typeof HTMLElement !== 'undefined' && ('focusGroup' in HTMLElement.prototype)
-
-    React.useEffect(function () {
-      var bar = toolbarRef.current
-      if (!bar || typeof HTMLElement === 'undefined' || ('focusGroup' in HTMLElement.prototype)) return undefined
-      function onKeyDown(e) {
-        var btns = Array.prototype.slice.call(bar.querySelectorAll('button'))
-        var idx = btns.indexOf(document.activeElement)
-        if (idx === -1) return
-        var next = idx
-        if (e.key === 'ArrowRight') next = (idx + 1) % btns.length
-        else if (e.key === 'ArrowLeft') next = (idx - 1 + btns.length) % btns.length
-        else if (e.key === 'Home') next = 0
-        else if (e.key === 'End') next = btns.length - 1
-        else return
-        e.preventDefault()
-        for (var i = 0; i < btns.length; i += 1) {
-          btns[i].tabIndex = i === next ? 0 : -1
-        }
-        btns[next].focus()
-      }
-      bar.addEventListener('keydown', onKeyDown)
-      return function () { bar.removeEventListener('keydown', onKeyDown) }
-    }, [])
-
-    function makeSimToolbarButton(modeKey, label, extraClass) {
-      var pressed = simMode === modeKey
-      return h('button', {
-        type: 'button',
-        className: 'ilp-sim-btn' + (extraClass ? (' ' + extraClass) : ''),
-        'data-testid': 'ilp-sim-btn-' + modeKey,
-        'aria-pressed': pressed ? 'true' : 'false',
-        tabIndex: supportsFocusGroup ? undefined : (pressed ? 0 : -1),
-        onClick: function () { setSimMode(modeKey) },
-      },
-        h('svg', {
-          className: 'ilp-sim-check',
-          width: 11,
-          height: 11,
-          viewBox: '0 0 16 16',
-          fill: 'none',
-          stroke: 'currentColor',
-          strokeWidth: '2.2',
-          strokeLinecap: 'round',
-          strokeLinejoin: 'round',
-          'aria-hidden': 'true',
-        }, h('path', { d: 'M3.5 8.5l3 3 6-7' })),
-        h('span', null, label),
-      )
-    }
-
     function makeConnectorSvg(key) {
       return h('div', { key: key, className: 'ilp-step-connector ' + key, 'aria-hidden': 'true' },
         h('span', { className: 'ilp-conn-badge' },
@@ -666,7 +587,7 @@ function makeVisualGuideComponent(React) {
           }, '收起原理图') : null,
         ),
         h('h2', { className: 'ilp-hero-lead' }, '平时跟 Agent 协作干活，顺手攒下关键经验、10 秒测成自己的本事'),
-        h('p', { className: 'ilp-hero-sub' }, '不用专门抽空上课，也不用跨页搬卡片；严选门禁只在「反直觉踩坑 / 架构权衡」时附卡，直接落进同一本手账。'),
+        h('p', { className: 'ilp-hero-sub' }, '学习卡直接落进同一本手账。单会话限频 · 未看封顶 ' + MAX_AUTO_TRIAGE + ' 条 · 超 ' + MAX_DIRECT_UNREAD + ' 条自动折叠'),
         h('div', { className: 'ilp-onb-cta' },
           h('button', {
             type: 'button',
@@ -827,7 +748,7 @@ function makeVisualGuideComponent(React) {
                 ),
               ),
               h('div', { className: 'ilp-delta-node' },
-                makeMasteryMeter(h, 4, '4/4 已吃透'),
+                makeMasteryMeter(h, 2, '2/4 测过'),
               ),
             ),
           ),
@@ -835,113 +756,10 @@ function makeVisualGuideComponent(React) {
             h('span', { className: 'ilp-onb-num' }, '03 · 测过才算数'),
             h('h3', { className: 'ilp-onb-step-h' }, '10 秒快测或 1 对 1 闯关'),
           ),
-          h('p', { className: 'ilp-onb-step-p' }, '行内答对盲选题原地升 2/4；彻底吃透要靠新会话换项目追问过关。'),
+          h('p', { className: 'ilp-onb-step-p' }, '行内答对盲选题原地升 2/4；彻底吃透要靠新会话换项目追问升 4/4'),
         ),
       ),
 
-      // Tier 3: Default-Collapsed Native <details> + role="toolbar" focusgroup
-      h('details', { className: 'ilp-sim-disclosure', 'data-testid': 'ilp-welcome-preview' },
-        h('summary', { className: 'ilp-sim-summary', 'data-testid': 'ilp-sim-summary' },
-          h('span', { className: 'ilp-sim-summary-left' },
-            h('svg', {
-              className: 'ilp-summary-chevron',
-              width: 14,
-              height: 14,
-              viewBox: '0 0 16 16',
-              fill: 'none',
-              stroke: 'currentColor',
-              strokeWidth: '1.8',
-              strokeLinecap: 'round',
-              strokeLinejoin: 'round',
-              'aria-hidden': 'true',
-            }, h('path', { d: 'M6 3.5l4.5 4.5-4.5 4.5' })),
-            h('span', null, '想先试试对话里那张小卡片点完会怎样？（点开体验）'),
-          ),
-          h('span', { className: 'ilp-tag' }, '点按实时预览'),
-        ),
-        h('div', { className: 'ilp-sim-body' },
-          h('div', {
-            ref: toolbarRef,
-            className: 'ilp-sim-toolbar',
-            role: 'toolbar',
-            'aria-label': '学习卡按钮效果预览',
-            'aria-controls': 'ilp-sim-outcome-stage',
-            focusgroup: 'toolbar wrap',
-          },
-            h('div', { className: 'ilp-sim-group', role: 'group', 'aria-label': '学习卡操作按钮' },
-              makeSimToolbarButton('coach', '右侧边聊边测', ''),
-              makeSimToolbarButton('save', '标为优先学', ''),
-              makeSimToolbarButton('dismiss', '已掌握，收起', ''),
-            ),
-            h('span', { role: 'separator', 'aria-orientation': 'vertical', className: 'ilp-sim-sep' }),
-            makeSimToolbarButton('idle', '正忙先不管（默认）', 'is-idle'),
-          ),
-          h('div', {
-            id: 'ilp-sim-outcome-stage',
-            className: 'ilp-sim-stage',
-            'data-testid': 'ilp-sim-outcome',
-            'data-mode': simMode,
-            'aria-live': 'polite',
-          },
-            h('div', { className: 'ilp-sim-mini-grid' },
-              h('div', { className: 'ilp-mini-win' },
-                h('div', { className: 'ilp-mini-win-bar' },
-                  h('span', null, '对话窗口里会怎样'),
-                  h('span', { className: activeSim.chatBadgeClass }, activeSim.chatBadge),
-                ),
-                h('div', { className: 'ilp-mini-win-body' },
-                  h('div', { className: 'ilp-mini-prose' }, 'AI 回复：列表滚动卡顿已修好，关键补了一行容器约束。'),
-                  h('div', { className: 'ilp-mini-embed', hidden: activeSim.collapsed },
-                    h('span', { className: 'ilp-mini-embed-title' }, 'flex:1 与 min-height:0 怎么配合才不卡'),
-                    h('div', { className: 'ilp-wf-lines' },
-                      h('span', { className: 'ilp-wf-skel w82' }),
-                      h('span', { className: 'ilp-wf-skel w62' }),
-                    ),
-                    h('div', { className: 'ilp-mini-embed-pills' },
-                      h('span', { className: 'ilp-mini-pill' + (simMode === 'coach' ? ' is-hi' : '') }, '右侧边聊边测'),
-                      h('span', { className: 'ilp-mini-pill' + (simMode === 'save' ? ' is-hi' : '') }, '标为优先学'),
-                      h('span', { className: 'ilp-mini-pill' + (simMode === 'dismiss' ? ' is-hi' : '') }, '已掌握，收起'),
-                    ),
-                  ),
-                  h('div', { className: 'ilp-mini-collapsed', hidden: !activeSim.collapsed },
-                    h('span', null, '已掌握并收起：flex:1 与 min-height:0'),
-                    h('span', null, '重新展开'),
-                  ),
-                ),
-              ),
-              h('div', { className: 'ilp-sim-arrow', 'aria-hidden': 'true' },
-                h('svg', {
-                  width: 16,
-                  height: 16,
-                  viewBox: '0 0 16 16',
-                  fill: 'none',
-                  stroke: 'currentColor',
-                  strokeWidth: '1.6',
-                  strokeLinecap: 'round',
-                  strokeLinejoin: 'round',
-                },
-                  h('path', { d: 'M3 8h9' }),
-                  h('path', { d: 'M9 4l4 4-4 4' }),
-                ),
-              ),
-              h('div', { className: 'ilp-mini-win' },
-                h('div', { className: 'ilp-mini-win-bar' },
-                  h('span', null, activeSim.wbTitle),
-                  h('span', { className: activeSim.wbBadgeClass }, activeSim.wbBadge),
-                ),
-                h('div', { className: 'ilp-mini-win-body' },
-                  h('div', { className: 'ilp-mini-embed' },
-                    h('span', { className: 'ilp-mini-embed-title' }, activeSim.wbHeading),
-                    h('span', { style: { fontSize: '11.5px', color: 'var(--ilp-ink2)' } }, activeSim.wbLine1),
-                    h('span', { style: { fontSize: '11px', color: 'var(--ilp-ink3)' } }, activeSim.wbLine2),
-                  ),
-                ),
-              ),
-            ),
-            h('p', { className: 'ilp-sim-takeaway' }, activeSim.takeaway),
-          ),
-        ),
-      ),
     )
   }
 }
@@ -989,6 +807,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
     var quizAnsTuple = React.useState({})
     var quizAnswers = quizAnsTuple[0]
     var setQuizAnswers = quizAnsTuple[1]
+    var [quizPeeks, setQuizPeeks] = React.useState({})
 
     var sprintOpenTuple = React.useState(false)
     var sprintOpen = sprintOpenTuple[0]
@@ -1019,6 +838,29 @@ function makeWorkbenchComponent(React, ctx, bridge) {
     var setGuideOpen = guideOpenTuple[1]
 
     var intentInputRef = React.useRef(null)
+    var workbenchRef = React.useRef(null)
+
+    React.useEffect(function () {
+      var workbench = workbenchRef.current
+      if (!workbench) return undefined
+      function closeMenus(event) {
+        workbench.querySelectorAll('.ilp-more-menu[open]').forEach(function (menu) {
+          var inside = menu.contains(event.target)
+          if (event.type === 'click' && inside) return
+          menu.open = false
+          if (event.key === 'Escape' && inside) menu.querySelector('summary').focus()
+        })
+      }
+      function handleEscape(event) {
+        if (event.key === 'Escape') closeMenus(event)
+      }
+      document.addEventListener('click', closeMenus)
+      document.addEventListener('keydown', handleEscape)
+      return function () {
+        document.removeEventListener('click', closeMenus)
+        document.removeEventListener('keydown', handleEscape)
+      }
+    }, [])
 
     React.useEffect(function () {
       ensureStyleInjected()
@@ -1111,6 +953,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
         setOlderUnreadOpen(false)
         setExpandedQuizId(null)
         setQuizAnswers({})
+        setQuizPeeks({})
         setStatusFilter('all')
         setTrackFilter('all')
         setDirectTopic('')
@@ -1247,7 +1090,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
         epistemic: c.epistemic || 'inferred',
         sourceLabel: srcMeta.label + ' · 严选接住',
         masteryTier: 0,
-        masteryLabel: '0/4 新抓到 · 未看',
+        masteryLabel: WORKBENCH_MASTERY_LABELS[0],
         title: c.title,
         why: c.why,
         rejected: c.rejected,
@@ -1272,7 +1115,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
         epistemic: it.epistemic || 'explicit',
         sourceLabel: srcMeta.label + ' · ' + epMeta.label,
         masteryTier: tier,
-        masteryLabel: MASTERY_LABELS[tier] || MASTERY_LABELS[1],
+        masteryLabel: WORKBENCH_MASTERY_LABELS[tier],
         title: it.title,
         why: it.why,
         rejected: it.rejected,
@@ -1282,8 +1125,13 @@ function makeWorkbenchComponent(React, ctx, bridge) {
       }
     })
 
-    var allRows = unreadRows.concat(savedRows)
     var learningRows = savedRows.filter(function (r) { return r.masteryTier >= 1 && r.masteryTier < 4 })
+    var spotlight = snap.spotlight && learningRows.find(function (r) { return r.id === snap.spotlight.id })
+    if (spotlight) {
+      savedRows.splice(savedRows.indexOf(spotlight), 1)
+      savedRows.unshift(spotlight)
+    }
+    var allRows = unreadRows.concat(savedRows)
     var masteredRows = savedRows.filter(function (r) { return r.masteryTier >= 4 })
     var sprintPool = (snap.sprint15m && Array.isArray(snap.sprint15m.stations)) ? snap.sprint15m.stations : []
     var isCompletelyEmpty = allRows.length === 0
@@ -1313,18 +1161,25 @@ function makeWorkbenchComponent(React, ctx, bridge) {
       return true
     })
 
-    var spotlight = (snap.spotlight && learningRows.length > 0)
-      ? (learningRows.find(function (r) { return r.id === snap.spotlight.id }) || learningRows[0])
-      : null
-
     var statText = isCompletelyEmpty
-      ? '手账 0 条 · 随时从下面发起 1 对 1 学习或先看三步原理图'
-      : ('共 ' + allRows.length + ' 条（' + masteredRows.length + ' 已吃透 · ' + unreadRows.length + ' 条新抓到未看）')
+      ? '手账 0 条'
+      : ('共 ' + allRows.length + ' 条 · ' + unreadRows.length + ' 待看 · ' + masteredRows.length + ' 已吃透')
 
     function renderRowMarkup(row) {
       var isUnread = row.kind === 'unread'
       var isExp = expandedQuizId === row.id
       var ans = quizAnswers[row.id] || null
+      var peeked = !!quizPeeks[row.id]
+      var revealed = !!ans || peeked
+      var summary = isUnread ? row.probe || row.why : row.why
+      var isPriority = !isUnread && !!spotlight && row.id === spotlight.id
+
+      function closeMenuAfterAction(event) {
+        if (!event.target.closest('button')) return
+        var menu = event.currentTarget
+        menu.open = false
+        menu.querySelector('summary').focus()
+      }
       var metaLine = [row.trackTitle, row.sourceLabel].filter(Boolean).join(' · ')
 
       return h('div', { key: row.id, className: 'ilp-row-wrap', 'data-testid': 'ilp-row-wrap-' + row.id },
@@ -1337,54 +1192,94 @@ function makeWorkbenchComponent(React, ctx, bridge) {
             makeMasteryMeter(h, row.masteryTier, row.masteryLabel),
           ),
           h('div', { className: 'ilp-row-body' },
-            h('button', {
-              type: 'button',
-              className: 'ilp-row-title-btn',
-              'data-testid': 'ilp-row-title-' + row.id,
-              onClick: function () { setModalItem(row) },
-            }, row.title),
-            row.why ? h('div', { className: 'ilp-row-summary' }, row.why) : null,
+            h('div', { className: 'ilp-row-heading' },
+              h('button', {
+                type: 'button',
+                className: 'ilp-row-title-btn',
+                'data-testid': 'ilp-row-title-' + row.id,
+                onClick: function () { setModalItem(row) },
+              }, row.title),
+              isPriority ? h('span', { className: 'ilp-tag priority', 'data-testid': 'ilp-priority-badge' }, '优先吃透') : null,
+            ),
+            summary ? h('div', { className: 'ilp-row-summary' }, summary) : null,
             metaLine ? h('div', { className: 'ilp-row-sub' }, metaLine) : null,
           ),
           h('div', { className: 'ilp-row-acts' },
-            isUnread ? h(React.Fragment, null,
-              h('button', {
-                type: 'button',
-                className: 'ilp-btn line sm',
-                'data-testid': 'ilp-row-quiz-btn-' + row.id,
-                'aria-expanded': isExp ? 'true' : 'false',
-                onClick: function () { setExpandedQuizId(isExp ? null : row.id) },
-              }, isExp ? '收起快测' : '10 秒快测'),
-              h('button', {
-                type: 'button',
-                className: 'ilp-btn ghost sm',
-                'data-testid': 'ilp-row-drill-' + row.id,
-                onClick: function () { handleDrillRow(row) },
-              }, '去闯关'),
-              h('button', {
-                type: 'button',
-                className: 'ilp-btn ghost sm danger-text',
-                'data-testid': 'ilp-row-del-' + row.id,
-                onClick: function () { handleDeleteUnread(row) },
-              }, '删掉'),
-            ) : h(React.Fragment, null,
-              h('button', {
-                type: 'button',
-                className: 'ilp-btn line sm',
-                'data-testid': 'ilp-row-card-' + row.id,
-                onClick: function () { setModalItem(row) },
-              }, '看手卡'),
-              h('button', {
-                type: 'button',
-                className: 'ilp-btn ghost sm',
-                'data-testid': 'ilp-row-drill-' + row.id,
-                onClick: function () { handleDrillRow(row) },
-              }, row.masteryTier >= 4 ? '换景复测' : '去闯关'),
+            isUnread ? h('button', {
+              type: 'button',
+              className: 'ilp-btn line xs',
+              'data-testid': 'ilp-row-quiz-btn-' + row.id,
+              'aria-expanded': isExp,
+              onClick: function () { setExpandedQuizId(isExp ? null : row.id) },
+            }, isExp ? '收起快测' : '10 秒快测') : h('button', {
+              type: 'button',
+              className: 'ilp-btn line xs',
+              'data-testid': 'ilp-row-card-' + row.id,
+              onClick: function () { setModalItem(row) },
+            }, '看手卡'),
+            h('details', { className: 'ilp-more-menu', 'data-testid': 'ilp-row-more-' + row.id, onClick: closeMenuAfterAction },
+              h('summary', { 'aria-label': '更多操作' },
+                h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'currentColor', 'aria-hidden': 'true' },
+                  h('circle', { cx: 3, cy: 8, r: 1.2 }),
+                  h('circle', { cx: 8, cy: 8, r: 1.2 }),
+                  h('circle', { cx: 13, cy: 8, r: 1.2 }),
+                ),
+              ),
+              h('div', { className: 'ilp-more-pop' },
+                h('button', {
+                  type: 'button',
+                  className: 'ilp-btn ghost xs',
+                  'data-testid': 'ilp-row-drill-' + row.id,
+                  'data-action-priority': isPriority ? 'true' : undefined,
+                  onClick: function () { handleDrillRow(row) },
+                }, row.masteryTier >= 4 ? '换景复测' : '去 1 对 1 闯关'),
+                isUnread ? h('button', {
+                  type: 'button',
+                  className: 'ilp-btn ghost xs',
+                  'data-testid': 'ilp-row-card-' + row.id,
+                  onClick: function () { setModalItem(row) },
+                }, '看经验手卡') : null,
+                isUnread ? h('button', {
+                  type: 'button',
+                  className: 'ilp-btn ghost xs hover-danger',
+                  'data-testid': 'ilp-row-del-' + row.id,
+                  onClick: function () { handleDeleteUnread(row) },
+                }, '从手账移除') : null,
+              ),
             ),
           ),
         ),
         isUnread && isExp ? h('div', { className: 'ilp-inline-quiz', 'data-testid': 'ilp-inline-quiz-' + row.id },
-          h('div', { className: 'ilp-compare-grid' },
+          h('div', { className: 'ilp-quiz-head' },
+            h('div', { className: 'ilp-quiz-q' }, row.quiz.question),
+            !revealed ? h('button', {
+              type: 'button',
+              className: 'ilp-btn ghost xs',
+              'data-testid': 'ilp-inline-peek-' + row.id,
+              onClick: function () {
+                setQuizPeeks(function (prev) { return Object.assign({}, prev, { [row.id]: true }) })
+              },
+            }, '直接看结论') : null,
+          ),
+          renderBlindOptions(h, row.quiz, 'ilp-inline-opt-' + row.id + '-', ans && ans.key, revealed, function (opt) {
+            setQuizAnswers(function (prev) {
+              return Object.assign({}, prev, { [row.id]: {
+                key: opt.key,
+                ok: !!opt.correct,
+                fb: opt.feedback || row.why,
+              } })
+            })
+          }),
+          ans ? h('div', { className: 'ilp-quiz-fb', 'data-testid': 'ilp-inline-fb-' + row.id, 'aria-live': 'polite' },
+            h('span', { style: { flex: '1 1 200px' } }, ans.ok ? '答对了。' : '答错了。', ans.fb),
+            h('button', {
+              type: 'button',
+              className: 'ilp-btn line xs',
+              'data-testid': 'ilp-inline-upgrade-' + row.id,
+              onClick: function () { handleUpgradeInlineQuiz(row, ans) },
+            }, '记入已测 · 升至 2/4'),
+          ) : null,
+          revealed ? h('div', { className: 'ilp-compare-grid' },
             h('div', { className: 'ilp-compare-card good' },
               h('div', { className: 'ilp-compare-k' }, '核心取舍'),
               row.why || '已基于当前项目约束选择更稳妥方案。',
@@ -1393,39 +1288,6 @@ function makeWorkbenchComponent(React, ctx, bridge) {
               h('div', { className: 'ilp-compare-k' }, '避开的坑'),
               row.rejected || '已排除脆弱或高维护成本备选方案。',
             ),
-          ),
-          h('div', { className: 'ilp-quiz-q' }, row.quiz.question),
-          h('div', { className: 'ilp-quiz-opts' },
-            row.quiz.options.map(function (opt) {
-              var cls = 'ilp-quiz-opt'
-              if (ans && ans.key === opt.key) cls += opt.correct ? ' is-correct' : ' is-wrong'
-              return h('button', {
-                key: opt.key,
-                type: 'button',
-                className: cls,
-                'data-testid': 'ilp-inline-opt-' + row.id + '-' + opt.key,
-                onClick: function () {
-                  var fb = opt.feedback || (opt.correct ? ('答对了：' + (row.why || '')) : ('再核对一下核心依据：' + (row.why || '')))
-                  setQuizAnswers(function (prev) {
-                    var next = Object.assign({}, prev)
-                    next[row.id] = { key: opt.key, ok: !!opt.correct, fb: fb }
-                    return next
-                  })
-                },
-              },
-                h('span', { className: 'ilp-opt-key' }, opt.key),
-                h('span', { className: 'ilp-opt-body' }, opt.label),
-              )
-            }),
-          ),
-          ans ? h('div', { className: 'ilp-quiz-fb', 'data-testid': 'ilp-inline-fb-' + row.id },
-            h('span', { style: { flex: '1 1 200px' } }, ans.fb),
-            h('button', {
-              type: 'button',
-              className: 'ilp-btn solid sm',
-              'data-testid': 'ilp-inline-upgrade-' + row.id,
-              onClick: function () { handleUpgradeInlineQuiz(row, ans) },
-            }, '原地记为 2/4 讲过一轮'),
           ) : null,
         ) : null,
       )
@@ -1434,7 +1296,6 @@ function makeWorkbenchComponent(React, ctx, bridge) {
     function renderOverflowBar(extraCount) {
       return h('div', { className: 'ilp-overflow-bar', 'data-testid': 'ilp-overflow-bar' },
         h('div', { className: 'ilp-overflow-msg' },
-          h('span', { className: 'ilp-amber-dot', 'aria-hidden': 'true' }),
           h('span', null,
             '还有 ',
             h('strong', null, String(extraCount) + ' 条'),
@@ -1451,7 +1312,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
           }, olderUnreadOpen ? ('收起较早的 ' + extraCount + ' 条未看') : ('展开其余 ' + extraCount + ' 条')),
           h('button', {
             type: 'button',
-            className: 'ilp-btn ghost sm danger-text',
+            className: 'ilp-btn ghost xs hover-danger',
             'data-testid': 'ilp-clear-older-unread',
             onClick: handleClearOlderUnread,
           }, '清掉这 ' + extraCount + ' 条旧未看'),
@@ -1461,14 +1322,10 @@ function makeWorkbenchComponent(React, ctx, bridge) {
 
     function renderDirectStudyBox() {
       return h('form', {
-        className: 'ilp-intent-box',
+        className: 'ilp-direct-island',
         'data-testid': 'ilp-direct-study',
         onSubmit: handleStartDirectStudy,
       },
-        h('div', { className: 'ilp-intent-top' },
-          h('span', { className: 'ilp-intent-label' }, '直接开启 1 对 1 专心学习'),
-          h('span', { className: 'ilp-intent-hint' }, '不必挑卡片，第 1 轮先出 1 道盲选题摸底'),
-        ),
         h('div', { className: 'ilp-intent-main' },
           h('input', {
             ref: intentInputRef,
@@ -1476,31 +1333,34 @@ function makeWorkbenchComponent(React, ctx, bridge) {
             className: 'ilp-intent-input',
             'data-testid': 'ilp-direct-topic-input',
             'aria-label': '输入想专心学习的主题',
-            placeholder: '想顺手弄懂什么？填个问题或点下方主题…',
+            placeholder: '自己输入话题专心闯关，或点下方尝试推荐…',
             value: directTopic,
             onChange: function (e) { setDirectTopic(e.target.value) },
           }),
           h('div', { className: 'ilp-intent-controls' },
-            workspaces.length > 0 ? h('select', {
+            h('select', {
               className: 'ilp-ws-pill',
               'data-testid': 'ilp-direct-ws-select',
               'aria-label': '选择学习关联的工作区',
               value: effectiveWsId || '',
+              disabled: workspaces.length === 0,
               onChange: function (e) { setSelectedWsId(e.target.value) },
             },
+              workspaces.length === 0 ? h('option', { value: '' }, '练习工作区') : null,
               workspaces.map(function (ws) {
                 return h('option', { key: ws.id, value: ws.id }, ws.name || ws.id)
               }),
-            ) : null,
+            ),
             h('button', {
               type: 'submit',
-              className: 'ilp-btn solid',
+              className: isCompletelyEmpty && !directTopic.trim() ? 'ilp-btn line sm' : 'ilp-btn solid sm',
               'data-testid': 'ilp-direct-start-btn',
               disabled: startingDirect,
-            }, startingDirect ? '正在开启…' : '开启专心闯关 ->'),
+            }, startingDirect ? '开启中…' : '开启专心闯关'),
           ),
         ),
         h('div', { className: 'ilp-chip-row' },
+          h('span', { className: 'ilp-chip-prefix' }, '尝试推荐'),
           DIRECT_TOPICS.map(function (chip, idx) {
             return h('button', {
               key: String(idx),
@@ -1538,39 +1398,37 @@ function makeWorkbenchComponent(React, ctx, bridge) {
       filteredRows.forEach(function (r) { sheetChildren.push(renderRowMarkup(r)) })
     }
 
-    return h('div', { className: 'ilp-wb', 'data-testid': 'ilp-workbench' },
+    return h('div', { className: 'ilp-wb', ref: workbenchRef, 'data-testid': 'ilp-workbench' },
       h('div', { className: 'ilp-wb-inner' },
-        // Calm Header
         h('header', { className: 'ilp-header' },
-          h('div', { className: 'ilp-toprow' },
-            h('span', { className: 'ilp-eyebrow' }, '平时协作攒经验 · 一本手账零搬运'),
-            h('div', { className: 'ilp-header-acts' },
-              savedRows.length > 0 ? h('button', {
-                type: 'button',
-                className: 'ilp-btn ghost sm',
-                'data-testid': 'ilp-export-notes-btn',
-                onClick: handleExportNotes,
-              }, '导出学习笔记') : null,
-              !isCompletelyEmpty ? h('button', {
-                type: 'button',
-                className: 'ilp-btn ghost sm',
-                'data-testid': 'ilp-reset-empty-btn',
-                onClick: handleResetEmpty,
-              }, '清空') : null,
-            ),
-          ),
           h('div', { className: 'ilp-title-row' },
             h('h1', { className: 'ilp-h1' }, '顺带私教'),
             h('span', { className: 'ilp-summary', 'data-testid': 'ilp-summary-line' }, statText),
+          ),
+          h('div', { className: 'ilp-header-acts' },
             !isCompletelyEmpty ? h('button', {
               type: 'button',
-              className: guideOpen ? 'ilp-btn line xs' : 'ilp-btn soft xs',
+              className: 'ilp-btn ghost xs',
               'data-testid': 'ilp-toggle-guide-btn',
-              'aria-expanded': guideOpen ? 'true' : 'false',
+              'aria-expanded': guideOpen,
               onClick: function () { setGuideOpen(function (v) { return !v }) },
-            }, guideOpen ? '收起原理图' : '工作原理图') : null,
+            }, guideOpen ? '收起原理' : '工作原理') : null,
+            savedRows.length > 0 ? h('button', {
+              type: 'button',
+              className: 'ilp-btn ghost xs',
+              'data-testid': 'ilp-export-notes-btn',
+              onClick: handleExportNotes,
+            }, '导出笔记') : null,
+            !isCompletelyEmpty ? h('button', {
+              type: 'button',
+              className: 'ilp-btn ghost xs hover-danger',
+              'data-testid': 'ilp-reset-empty-btn',
+              onClick: handleResetEmpty,
+            }, '清空') : null,
           ),
         ),
+
+        renderDirectStudyBox(),
 
         isPreviewSamples && allRows.length > 0 ? h('div', { className: 'ilp-preview-banner', 'data-testid': 'ilp-preview-banner' },
           h('span', null, '当前展示的是示例效果（不耗 Token）。看完可随时恢复初始空页面，再在平时对话里慢慢攒自己的手账。'),
@@ -1582,9 +1440,6 @@ function makeWorkbenchComponent(React, ctx, bridge) {
           }, '恢复初始空页面'),
         ) : null,
 
-        // Unified Top 1-on-1 Study Intent Box (never blocked by unread cards)
-        renderDirectStudyBox(),
-
         // Visual Onboarding / On-Demand Principle Diagram
         (isCompletelyEmpty || guideOpen)
           ? (isCompletelyEmpty
@@ -1592,7 +1447,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
                   h(VisualGuide, {
                     isEmpty: true,
                     onStartChat: function () {
-                      openStarterChatSession(ctx).catch(function (err) {
+                      openStarterChatSession(ctx, effectiveWsId).catch(function (err) {
                         showToast('打开会话失败：' + err.message, false)
                       })
                     },
@@ -1602,41 +1457,12 @@ function makeWorkbenchComponent(React, ctx, bridge) {
               : h(VisualGuide, {
                   isEmpty: false,
                   onStartChat: function () {
-                    openStarterChatSession(ctx).catch(function (err) {
+                    openStarterChatSession(ctx, effectiveWsId).catch(function (err) {
                       showToast('打开会话失败：' + err.message, false)
                     })
                   },
                   onClose: function () { setGuideOpen(false) },
                 }))
-          : null,
-
-        // Plan A Unique Spotlight Card (when learning items exist under 'all' view)
-        (allRows.length > 0 && spotlight && activeStatus === 'all' && activeTrack === 'all')
-          ? h('section', { className: 'ilp-spotlight', 'data-testid': 'ilp-spotlight' },
-              h('div', { style: { minWidth: 0 } },
-                h('div', { className: 'ilp-spot-meta' },
-                  h('span', null, '今日优先吃透'),
-                  h('span', null, '·'),
-                  makeMasteryMeter(h, spotlight.masteryTier, spotlight.masteryLabel),
-                ),
-                h('h2', { className: 'ilp-spot-title' }, spotlight.title),
-                spotlight.why ? h('p', { className: 'ilp-spot-why' }, spotlight.why) : null,
-              ),
-              h('div', { className: 'ilp-spot-acts' },
-                h('button', {
-                  type: 'button',
-                  className: 'ilp-btn solid sm',
-                  'data-testid': 'ilp-start-deep-learn',
-                  onClick: function () { handleDrillRow(spotlight) },
-                }, '3 分钟闯关升级'),
-                h('button', {
-                  type: 'button',
-                  className: 'ilp-btn line sm',
-                  'data-testid': 'ilp-open-evidence-modal',
-                  onClick: function () { setModalItem(spotlight) },
-                }, '看经验手卡'),
-              ),
-            )
           : null,
 
         // Plan A Toolbar (Filter Pills + Action Triggers, NO parallel tabs)
@@ -1655,10 +1481,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
               'data-testid': 'ilp-filter-unread',
               'aria-pressed': activeStatus === 'unread' ? 'true' : 'false',
               onClick: function () { setStatusFilter('unread') },
-            },
-              h('span', { className: 'ilp-amber-dot', 'aria-hidden': 'true' }),
-              '新抓到未看 · ' + unreadRows.length,
-            ) : null,
+            }, '待看 · ' + unreadRows.length) : null,
             learningRows.length > 0 ? h('button', {
               type: 'button',
               className: 'ilp-filter-pill',
@@ -1673,20 +1496,32 @@ function makeWorkbenchComponent(React, ctx, bridge) {
               'aria-pressed': activeStatus === 'mastered' ? 'true' : 'false',
               onClick: function () { setStatusFilter('mastered') },
             }, '已吃透 · ' + masteredRows.length) : null,
+            populatedTrackMeta.length >= 2 ? h('select', {
+              className: 'ilp-track-select',
+              'data-testid': 'ilp-track-select',
+              'aria-label': '按能力分类筛选',
+              value: activeTrack,
+              onChange: function (e) { setTrackFilter(e.target.value) },
+            },
+              h('option', { value: 'all' }, '全部分类'),
+              populatedTrackMeta.map(function (tr) {
+                return h('option', { key: tr.id, value: tr.id }, tr.title + ' (' + tr.count + ')')
+              }),
+            ) : null,
           ),
           h('div', { className: 'ilp-toolbar-acts' },
             unreadRows.length > 0 ? h('button', {
               type: 'button',
-              className: 'ilp-btn ghost sm danger-text',
+              className: 'ilp-btn ghost xs hover-danger',
               'data-testid': 'ilp-triage-clear-all',
               onClick: handleClearAllUnread,
-            }, '清掉全部未看 (' + unreadRows.length + ')') : null,
+            }, '清空待看') : null,
             sprintPool.length >= 2 ? h('button', {
               type: 'button',
-              className: 'ilp-btn indigo-line sm',
+              className: 'ilp-btn line xs',
               'data-testid': 'ilp-sprint-open-btn',
               onClick: handleOpenSprintModal,
-            }, '连抽 ' + sprintPool.length + ' 条考考我 · 15m') : null,
+            }, '连抽 ' + sprintPool.length + ' 条复盘') : null,
           ),
         ) : null,
 
@@ -1705,29 +1540,6 @@ function makeWorkbenchComponent(React, ctx, bridge) {
 
         // Unified Single Ledger Sheet (Unread at Top + >3 Overflow Fold + Saved Items Below; ZERO 0/0 empty shells!)
         allRows.length > 0 ? h('section', { className: 'ilp-sheet', 'data-testid': 'ilp-sheet', 'aria-label': '一本手账列表' },
-          h('div', { className: 'ilp-sheet-head' },
-            h('span', { className: 'ilp-sheet-title' }, '一本手账（AI 严选抓回的排最上；平时直铺，超 ' + MAX_DIRECT_UNREAD + ' 条自动折叠旧未看）'),
-            h('span', { className: 'ilp-guard-pill' }, '严选门禁：单会话限频 · 未看封顶 ' + MAX_AUTO_TRIAGE + ' 条'),
-          ),
-          populatedTrackMeta.length >= 2 ? h('div', { className: 'ilp-track-pills', role: 'group', 'aria-label': '按能力分类筛选' },
-            h('button', {
-              type: 'button',
-              className: 'ilp-track-pill',
-              'data-testid': 'ilp-track-pill-all',
-              'aria-pressed': activeTrack === 'all' ? 'true' : 'false',
-              onClick: function () { setTrackFilter('all') },
-            }, '全部分类'),
-            populatedTrackMeta.map(function (tr) {
-              return h('button', {
-                key: tr.id,
-                type: 'button',
-                className: 'ilp-track-pill',
-                'data-testid': 'ilp-track-pill-' + tr.id,
-                'aria-pressed': activeTrack === tr.id ? 'true' : 'false',
-                onClick: function () { setTrackFilter(tr.id) },
-              }, tr.title + ' (' + tr.count + ')')
-            }),
-          ) : null,
           sheetChildren.length > 0
             ? sheetChildren
             : h('div', { className: 'ilp-empty-sheet' }, '当前筛选条件下暂无条目。'),
@@ -1841,7 +1653,11 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
     var feedback = feedbackTuple[0]
     var setFeedback = feedbackTuple[1]
 
+    var [stripAns, setStripAns] = React.useState(null)
+    var [stripPeeked, setStripPeeked] = React.useState(false)
+    var [stripSaveError, setStripSaveError] = React.useState('')
     var detailsRef = React.useRef(null)
+    var stripRequestRef = React.useRef(null)
 
     var isStreaming = Boolean(props && props.streaming)
     var parsed = isStreaming ? null : parseShieldFence(props && props.code)
@@ -1856,6 +1672,13 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
       }),
     )
     var isCaptured = Boolean(savedLocal || explicitInSnap)
+
+    React.useEffect(function () {
+      stripRequestRef.current = null
+      setStripAns(null)
+      setStripPeeked(false)
+      setStripSaveError('')
+    }, [cardKey])
 
     React.useEffect(function () {
       ensureStyleInjected()
@@ -1888,7 +1711,7 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
     }, [openAfterRestore, isDismissed])
 
     var psHeader = h('div', { className: 'ilp-ps-head' },
-      h('span', { className: 'ilp-ps-label' }, '附 · 顺带补充（非本轮主回复）'),
+      h('span', { className: 'ilp-ps-label' }, '附 · 顺带补充'),
       h('span', { className: 'ilp-ps-line', 'aria-hidden': 'true' }),
       h('span', { className: 'ilp-ps-archive' }, '已直接落进手账顶部，忙时不用管'),
     )
@@ -1964,6 +1787,31 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
       bridge.runAction('dismiss_card', { cardKey: cardKey, title: parsed.title, restore: false }).catch(function () {})
     }
 
+    function recordStripAnswer(ans) {
+      if (stripRequestRef.current) return
+      setStripSaveError('')
+      var request = bridge.runAction('record_micro_drill', {
+        card: parsed,
+        correct: ans.ok,
+        toTier: 2,
+        selectedKey: ans.key,
+        evidenceNote: '在聊天卡片快测选择 ' + ans.key + (ans.ok ? '，答对。' : '，初选有误。') + ans.fb,
+      })
+      stripRequestRef.current = request
+      request.then(function () {
+        if (stripRequestRef.current === request) {
+          setFeedback('快测已记入手账')
+          stripRequestRef.current = null
+        }
+      }).catch(function (err) {
+        if (stripRequestRef.current === request) {
+          setStripSaveError('快测记录失败：' + err.message)
+          stripRequestRef.current = null
+        }
+      })
+    }
+
+    var stripRevealed = !!stripAns || stripPeeked
     return h('div', { className: 'ilp-fence is-shield' },
       psHeader,
       h('details', {
@@ -1979,12 +1827,35 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
             h('span', { className: 'ilp-strip-topic' }, parsed.title),
           ),
           h('span', { className: 'ilp-strip-hint' },
-            h('span', { className: 'ilp-hint-closed' }, '点开复习'),
+            h('span', { className: 'ilp-hint-closed' }, '点开自测'),
             h('span', { className: 'ilp-hint-open' }, '收起'),
           ),
         ),
         h('div', { className: 'ilp-strip-body' },
-          h('div', { className: 'ilp-facts-compact' },
+          h('div', { className: 'ilp-quiz-head' },
+            h('div', { className: 'ilp-quiz-q' }, parsed.quiz.question),
+            !stripRevealed ? h('button', {
+              type: 'button',
+              className: 'ilp-quiet-btn is-ghost',
+              'data-testid': 'ilp-shield-peek-btn',
+              onClick: function () { setStripPeeked(true) },
+            }, '直接看结论') : null,
+          ),
+          renderBlindOptions(h, parsed.quiz, 'ilp-shield-opt-', stripAns && stripAns.key, stripRevealed, function (opt) {
+            var ans = { key: opt.key, ok: !!opt.correct, fb: opt.feedback || parsed.why }
+            setStripAns(ans)
+            recordStripAnswer(ans)
+          }),
+          stripAns ? h('div', { className: 'ilp-quiz-fb', 'aria-live': 'polite' },
+            h('span', null, stripAns.ok ? '答对了。' : '答错了。', stripAns.fb),
+            stripSaveError ? h('button', {
+              type: 'button',
+              className: 'ilp-quiet-btn',
+              onClick: function () { recordStripAnswer(stripAns) },
+            }, '重试记录') : null,
+            stripSaveError ? h('span', null, stripSaveError) : null,
+          ) : null,
+          stripRevealed ? h('div', { className: 'ilp-facts-compact' },
             h('div', null,
               h('span', { className: 'ilp-fact-k' }, '为什么这么做：'),
               parsed.why,
@@ -1993,11 +1864,7 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
               h('span', { className: 'ilp-fact-k' }, '避开的坑：'),
               parsed.rejected,
             ),
-            h('div', { className: 'ilp-probe-inline' },
-              h('span', { className: 'ilp-fact-k' }, '顺手想一下：'),
-              parsed.probe,
-            ),
-          ),
+          ) : null,
           h('div', { className: 'ilp-acts-quiet' },
             h('button', {
               type: 'button',
@@ -2260,6 +2127,8 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
     var resultTuple = React.useState(null)
     var drillResult = resultTuple[0]
     var setDrillResult = resultTuple[1]
+    var [drawerPeeked, setDrawerPeeked] = React.useState(false)
+    var drillRequestRef = React.useRef(null)
 
     React.useEffect(function () {
       ensureStyleInjected()
@@ -2267,6 +2136,8 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
         setStoreTick(function (v) { return v + 1 })
         setSelectedKey(null)
         setDrillResult(null)
+        setDrawerPeeked(false)
+        drillRequestRef.current = null
       })
       return off
     }, [])
@@ -2288,29 +2159,30 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
 
     var quiz = card.quiz || sanitizeQuizBlock(null, card.title, card.why, card.rejected, card.probe)
     var chosenOpt = quiz.options.find(function (o) { return o.key === selectedKey }) || null
+    var revealed = !!chosenOpt || drawerPeeked
 
     function handleAnswer(opt) {
+      if (drillRequestRef.current) return
       setSelectedKey(opt.key)
-      bridge.runAction('record_micro_drill', {
+      setDrillResult(null)
+      var request = bridge.runAction('record_micro_drill', {
         itemId: card.id || undefined,
         card: card,
         correct: !!opt.correct,
         selectedKey: opt.key,
         evidenceNote: opt.correct
-          ? ('在右栏 90s 小灶选出 ' + opt.key + '，准确说出「' + card.title + '」取舍依据与被排除坑点。')
-          : ('完成右栏 90s 小灶点拨（初选 ' + opt.key + '），已对照纠正「' + card.title + '」的盲区边界。'),
-      }).then(function (res) {
-        setDrillResult({
-          correct: !!opt.correct,
-          feedback: opt.feedback || (opt.correct ? card.why : ('正确取舍依据：' + card.why)),
-          toTier: (res && res.toTier) || (opt.correct ? 3 : 2),
-        })
+          ? ('在右侧学习栏盲测选出正确项 ' + opt.key + '。')
+          : ('在右侧学习栏初选 ' + opt.key + ' 有误，已展示正确选项与取舍依据。'),
+      })
+      drillRequestRef.current = request
+      request.then(function (res) {
+        if (drillRequestRef.current !== request) return
+        setDrillResult({ toTier: (res && res.toTier) || (opt.correct ? 3 : 2) })
+        drillRequestRef.current = null
       }).catch(function (err) {
-        setDrillResult({
-          correct: !!opt.correct,
-          feedback: opt.feedback || card.why,
-          error: err.message,
-        })
+        if (drillRequestRef.current !== request) return
+        setDrillResult({ error: err.message })
+        drillRequestRef.current = null
       })
     }
 
@@ -2331,33 +2203,40 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
           }, '收起'),
         ),
         h('h3', { className: 'ilp-card-title' }, card.title),
-        h('div', { className: 'ilp-drawer-q' }, quiz.question),
-        h('div', { className: 'ilp-quiz-opts' },
-          quiz.options.map(function (opt) {
-            var cls = 'ilp-quiz-opt'
-            if (selectedKey === opt.key) {
-              cls += opt.correct ? ' is-correct' : ' is-wrong'
-            }
-            return h('button', {
-              key: opt.key,
-              type: 'button',
-              className: cls,
-              'data-testid': 'ilp-drawer-opt-' + opt.key,
-              onClick: function () { handleAnswer(opt) },
-            },
-              h('span', { className: 'ilp-opt-key' }, opt.key),
-              h('span', { className: 'ilp-opt-body' }, opt.label),
-            )
-          }),
+        h('div', { className: 'ilp-drawer-q ilp-quiz-head' },
+          h('div', { className: 'ilp-quiz-q' }, quiz.question),
+          !revealed ? h('button', {
+            type: 'button',
+            className: 'ilp-btn ghost xs',
+            'data-testid': 'ilp-drawer-peek-btn',
+            onClick: function () { setDrawerPeeked(true) },
+          }, '直接看结论') : null,
         ),
-        drillResult ? h('div', { className: 'ilp-drawer-fb', 'data-testid': 'ilp-drawer-feedback' },
-          h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' } },
-            h('span', { className: 'ilp-tag ' + (drillResult.correct ? 'ok' : 'wait') },
-              drillResult.correct ? '答对了' : '再看一眼关键点',
+        renderBlindOptions(h, quiz, 'ilp-drawer-opt-', selectedKey, revealed, handleAnswer),
+        revealed ? h('div', { className: 'ilp-drawer-fb', 'data-testid': 'ilp-drawer-feedback', 'aria-live': 'polite' },
+          chosenOpt ? h('div', { className: 'ilp-card-acts' },
+            h('span', { className: 'ilp-tag ' + (chosenOpt.correct ? 'ok' : 'wait') },
+              chosenOpt.correct ? '答对了' : '再看一眼关键点',
             ),
-            makeMasteryMeter(h, drillResult.toTier || (drillResult.correct ? 3 : 2)),
+            drillResult && drillResult.toTier ? makeMasteryMeter(h, drillResult.toTier) : null,
+          ) : null,
+          chosenOpt && chosenOpt.feedback ? h('p', null, chosenOpt.feedback) : null,
+          drillResult && drillResult.error ? h('div', null,
+            h('p', null, '快测记录失败：' + drillResult.error),
+            h('button', {
+              type: 'button',
+              className: 'ilp-btn line xs',
+              onClick: function () { handleAnswer(chosenOpt) },
+            }, '重试记录'),
+          ) : null,
+          h('div', null,
+            h('span', { className: 'ilp-compare-k' }, '核心取舍：'),
+            card.why,
           ),
-          h('p', null, drillResult.feedback || (chosenOpt && chosenOpt.feedback) || card.why),
+          h('div', null,
+            h('span', { className: 'ilp-compare-k' }, '避开的坑：'),
+            card.rejected,
+          ),
           h('div', { className: 'ilp-card-acts' },
             h('button', {
               type: 'button',
