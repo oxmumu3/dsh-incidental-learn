@@ -782,3 +782,16 @@ test('collapsed shield auto-captures and records an answer, while drawer peek on
   assert.equal(requests[1].correct, true)
   assert.equal(requests[1].selectedKey, 'B')
 })
+
+test('brand icon manifest and client bundle use chat-sprout glyph without legacy shield', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+  assert.equal(pkg.icon, './icon.svg')
+  assert.ok(Array.isArray(pkg.files) && pkg.files.includes('icon.svg'))
+
+  const iconSvg = fs.readFileSync(path.join(ROOT, 'icon.svg'), 'utf8')
+  assert.match(iconSvg, /M4\.2 12/)
+
+  const clientJs = fs.readFileSync(path.join(ROOT, 'client.js'), 'utf8')
+  assert.match(clientJs, /M4\.2 12/)
+  assert.equal(clientJs.includes('M12 3L4.5'), false)
+})

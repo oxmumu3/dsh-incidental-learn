@@ -104,7 +104,7 @@ npm run pack:release # 生成可重现 .tgz 与 .sha256
 ### 5. 离线打包测试（仅限开发者维护脚本）
 
 ```bash
-dsh plugin --profile desktop add ./oxmumu3-dsh-incidental-learn-0.2.2.tgz
+dsh plugin --profile desktop add ./oxmumu3-dsh-incidental-learn-0.2.3.tgz
 ```
 
 </details>

@@ -259,6 +259,13 @@ function openDeepLearnSession(ctx, item, preferredWorkspaceId) {
   })
 }
 
+function renderBrandSproutPaths(h) {
+  return [
+    h('path', { key: 'bowl', d: 'M4.2 12 C3.4 12.8 3 13.8 3.2 15 C3.6 16.6 5 17.6 6.8 18 L6.2 21.2 L11 18 H16.6 C19 18 20.8 16.2 20.8 14 C20.8 13.2 20.5 12.5 20 12' }),
+    h('path', { key: 'sprout', d: 'M12 12.6 V9.2 C8.5 9.2 6.5 6.8 6.2 3.2 C9.8 3.2 12 5.4 12 9.2 C12 5.4 14.2 3.2 17.8 3.2 C17.5 6.8 15.5 9.2 12 9.2' }),
+  ]
+}
+
 // 1. Sidebar icon (`sidebar.panellist`)
 function makeIconComponent(React) {
   return function IncidentalLearnIcon(props) {
@@ -275,10 +282,7 @@ function makeIconComponent(React) {
       strokeLinecap: 'round',
       strokeLinejoin: 'round',
       'aria-hidden': 'true',
-    },
-      h('path', { d: 'M12 3L4.5 6.5v5.2c0 4.6 3.2 8.7 7.5 9.8 4.3-1.1 7.5-5.2 7.5-9.8V6.5L12 3z' }),
-      h('path', { d: 'M9 12.2l2 2 4-4.2' }),
-    )
+    }, renderBrandSproutPaths(h))
   }
 }
 
@@ -632,15 +636,15 @@ function makeVisualGuideComponent(React) {
               h('div', { className: 'ilp-wf-card-head' },
                 h('span', null, '顺带学习卡 · 严选'),
                 h('svg', {
-                  width: 11,
-                  height: 11,
-                  viewBox: '0 0 16 16',
+                  width: 12,
+                  height: 12,
+                  viewBox: '0 0 24 24',
                   fill: 'none',
                   stroke: 'currentColor',
-                  strokeWidth: '1.7',
+                  strokeWidth: '1.9',
                   strokeLinecap: 'round',
                   strokeLinejoin: 'round',
-                }, h('path', { d: 'M4 2.5h8a1 1 0 0 1 1 1v10.5l-5-3-5 3V3.5a1 1 0 0 1 1-1z' })),
+                }, renderBrandSproutPaths(h)),
               ),
               h('div', { className: 'ilp-wf-lines' },
                 h('span', { className: 'ilp-wf-skel w82' }),
@@ -1595,19 +1599,16 @@ function makeWorkbenchComponent(React, ctx, bridge) {
 
 function bookmarkSvg(h) {
   return h('svg', {
-    width: '11',
-    height: '11',
-    viewBox: '0 0 12 12',
+    width: '12',
+    height: '12',
+    viewBox: '0 0 24 24',
     fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: '1.9',
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
     'aria-hidden': 'true',
-  },
-    h('path', {
-      d: 'M3.25 1.75H8.75C9.02614 1.75 9.25 1.97386 9.25 2.25V10.25L6 8.35L2.75 10.25V2.25C2.75 1.97386 2.97386 1.75 3.25 1.75Z',
-      stroke: 'currentColor',
-      strokeWidth: '1.2',
-      strokeLinejoin: 'round',
-    }),
-  )
+  }, renderBrandSproutPaths(h))
 }
 
 function chevronDownSvg(h) {
