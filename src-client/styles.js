@@ -273,7 +273,6 @@ export const ILP_CSS = [
   `${ILP_SURFACES} .ilp-ps-archive{font-size:11px;color:var(--ilp-card-muted);white-space:nowrap}`,
 
   `${ILP_SURFACES} .ilp-badge-card{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:5px;font-size:11px;font-weight:500;color:var(--ilp-card-muted);background:color-mix(in oklab,var(--ilp-sub) 84%,var(--ilp-panel));border:1px solid var(--ilp-line2);white-space:nowrap;flex-shrink:0}`,
-  '.ilp-drawer .ilp-badge-card{color:var(--ilp-run);background:var(--ilp-run-bg);border-color:var(--ilp-run-line)}',
 
   `${ILP_SURFACES} .ilp-strip-streaming{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 11px;border-radius:9px;border:1px dashed var(--ilp-line);background:var(--ilp-strip-surface);font-size:12px;color:var(--ilp-card-muted)}`,
 
@@ -348,7 +347,7 @@ export const ILP_CSS = [
   // Right Sidebar Drawer (`sidebar.right.pane.tab`)
   '.ilp-drawer{height:100%;display:flex;flex-direction:column;padding:16px;gap:14px;overflow-y:auto;overscroll-behavior:contain;background:var(--ilp-bg);min-width:0}',
   `${ILP_SURFACES} .ilp-drawer-box{border-radius:var(--ilp-r-md);border:1px solid var(--ilp-line);background:var(--ilp-panel);padding:14px;display:flex;flex-direction:column;gap:11px;min-width:0}`,
-  `${ILP_SURFACES} .ilp-drawer-q{padding:10px 12px;border-radius:var(--ilp-r-sm);background:var(--ilp-sub);border:1px solid var(--ilp-line);font-size:13px;overflow-wrap:anywhere}`,
+  `${ILP_SURFACES} .ilp-drawer-q{padding:2px 0;font-size:13px;overflow-wrap:anywhere}`,
   `${ILP_SURFACES} .ilp-drawer-fb{padding:11px 12px;border-radius:var(--ilp-r-sm);border:1px solid var(--ilp-line);background:var(--ilp-sub);font-size:13px;line-height:1.54;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}`,
 
   // Composer Right Calm Neutral Pill & Tool Receipt

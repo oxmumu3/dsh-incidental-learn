@@ -1,6 +1,6 @@
 {
   "appTitle": "Incidental Coach",
-  "eyebrow": "INCIDENTAL LEARNING · UNIFIED SKILL LEDGER",
+  "eyebrow": "Incidental learning · Unified skill ledger",
   "navLabel": "Incidental Coach",
   "coachTabTitle": "Side Study",
   "summaryMetrics": "{total} total ({mastered} mastered · {triage} newly captured unread)",
@@ -17,7 +17,7 @@
   "exportNotesBtn": "Export Study Notes",
   "guideOpenBtn": "How It Works",
   "guideCloseBtn": "Hide Diagram",
-  "loadSamplesBtn": "Preview Daily & Backlog Guards (0 Token)",
+  "loadSamplesBtn": "Load sample cards (0 Token)",
   "startChatBtn": "Try a Task in New Chat",
   "resetEmptyBtn": "Reset Empty State",
   "undoAction": "Undo",

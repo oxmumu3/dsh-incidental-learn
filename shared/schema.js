@@ -23,7 +23,7 @@ export const SOURCE_META = {
 export const EPISTEMIC_META = {
   verified: { label: '已核实源码' },
   explicit: { label: '本人明存' },
-  inferred: { label: '推断候选' },
+  inferred: { label: '自动攒下' },
 }
 
 export const MASTERY_LABELS = {

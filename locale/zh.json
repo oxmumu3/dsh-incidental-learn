@@ -1,6 +1,6 @@
 {
   "appTitle": "顺带私教",
-  "eyebrow": "平时协作攒经验 · 一本手账零搬运",
+  "eyebrow": "平时协作攒经验 · 一本手账",
   "navLabel": "顺带私教",
   "coachTabTitle": "顺带学习栏",
   "summaryMetrics": "共 {total} 条（{mastered} 已吃透 · {triage} 条新抓到未看）",
@@ -17,7 +17,7 @@
   "exportNotesBtn": "导出学习笔记",
   "guideOpenBtn": "工作原理图",
   "guideCloseBtn": "收起原理图",
-  "loadSamplesBtn": "看看日常攒卡与防刷屏效果（不耗 Token）",
+  "loadSamplesBtn": "载入示例数据看看（不耗 Token）",
   "startChatBtn": "去新会话派个活试试",
   "resetEmptyBtn": "恢复初始空页面",
   "undoAction": "撤销",

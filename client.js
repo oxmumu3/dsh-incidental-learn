@@ -32,7 +32,7 @@ const SOURCE_META = {
 const EPISTEMIC_META = {
   verified: { label: '已核实源码' },
   explicit: { label: '本人明存' },
-  inferred: { label: '推断候选' },
+  inferred: { label: '自动攒下' },
 }
 
 const MASTERY_LABELS = {
@@ -818,7 +818,6 @@ const ILP_CSS = [
   `${ILP_SURFACES} .ilp-ps-archive{font-size:11px;color:var(--ilp-card-muted);white-space:nowrap}`,
 
   `${ILP_SURFACES} .ilp-badge-card{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:5px;font-size:11px;font-weight:500;color:var(--ilp-card-muted);background:color-mix(in oklab,var(--ilp-sub) 84%,var(--ilp-panel));border:1px solid var(--ilp-line2);white-space:nowrap;flex-shrink:0}`,
-  '.ilp-drawer .ilp-badge-card{color:var(--ilp-run);background:var(--ilp-run-bg);border-color:var(--ilp-run-line)}',
 
   `${ILP_SURFACES} .ilp-strip-streaming{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 11px;border-radius:9px;border:1px dashed var(--ilp-line);background:var(--ilp-strip-surface);font-size:12px;color:var(--ilp-card-muted)}`,
 
@@ -893,7 +892,7 @@ const ILP_CSS = [
   // Right Sidebar Drawer (`sidebar.right.pane.tab`)
   '.ilp-drawer{height:100%;display:flex;flex-direction:column;padding:16px;gap:14px;overflow-y:auto;overscroll-behavior:contain;background:var(--ilp-bg);min-width:0}',
   `${ILP_SURFACES} .ilp-drawer-box{border-radius:var(--ilp-r-md);border:1px solid var(--ilp-line);background:var(--ilp-panel);padding:14px;display:flex;flex-direction:column;gap:11px;min-width:0}`,
-  `${ILP_SURFACES} .ilp-drawer-q{padding:10px 12px;border-radius:var(--ilp-r-sm);background:var(--ilp-sub);border:1px solid var(--ilp-line);font-size:13px;overflow-wrap:anywhere}`,
+  `${ILP_SURFACES} .ilp-drawer-q{padding:2px 0;font-size:13px;overflow-wrap:anywhere}`,
   `${ILP_SURFACES} .ilp-drawer-fb{padding:11px 12px;border-radius:var(--ilp-r-sm);border:1px solid var(--ilp-line);background:var(--ilp-sub);font-size:13px;line-height:1.54;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}`,
 
   // Composer Right Calm Neutral Pill & Tool Receipt
@@ -1446,8 +1445,7 @@ function makeSprintDialog(React) {
       open && stations.length > 0 ? h(React.Fragment, null,
         h('div', { className: 'ilp-dlg-head' },
           h('div', null,
-            h('div', { className: 'ilp-eyebrow' }, '动作化串联复盘 · 不单占标签页'),
-            h('h2', { id: 'ilp-sprint-heading', className: 'ilp-dlg-title', style: { marginTop: '3px' } },
+            h('h2', { id: 'ilp-sprint-heading', className: 'ilp-dlg-title' },
               '连抽 ' + stations.length + ' 条考考我（约 ' + totalMins + ' 分钟）',
             ),
           ),
@@ -1458,9 +1456,6 @@ function makeSprintDialog(React) {
           }, '关闭'),
         ),
         h('div', { className: 'ilp-dlg-body' },
-          h('p', { style: { fontSize: '13px', color: 'var(--ilp-ink2)' } },
-            '系统按你当前的未吃透手账，自动抽了下面 ' + stations.length + ' 条组成连续闯关：',
-          ),
           stations.map(function (st, idx) {
             return h('div', { key: String(st.itemId || idx), className: 'ilp-station' },
               h('div', { className: 'ilp-station-num' }, String(st.station || (idx + 1))),
@@ -1557,7 +1552,7 @@ function makeVisualGuideComponent(React) {
       // Tier 1: Open Editorial Hero
       h('section', { className: 'ilp-hero' },
         h('div', { className: 'ilp-hero-top' },
-          h('span', { className: 'ilp-hero-kicker' }, isEmpty ? '刚装好 · 一眼看懂怎么用' : '工作原理图 · 看完可随时收起'),
+          h('span', { className: 'ilp-hero-kicker' }, isEmpty ? '快速上手' : '工作原理'),
           !isEmpty && props && props.onClose ? h('button', {
             type: 'button',
             className: 'ilp-btn ghost xs',
@@ -1592,7 +1587,7 @@ function makeVisualGuideComponent(React) {
             className: 'ilp-btn line sm',
             'data-testid': 'ilp-load-samples-btn',
             onClick: function () { if (props && props.onLoadSamples) props.onLoadSamples() },
-          }, '看看日常攒卡与防刷屏效果（不耗 Token）') : null,
+          }, '载入示例数据看看（不耗 Token）') : null,
         ),
       ),
 
@@ -1677,10 +1672,10 @@ function makeVisualGuideComponent(React) {
             ),
           ),
           h('header', { className: 'ilp-step-head' },
-            h('span', { className: 'ilp-onb-num' }, '02 · 一本手账零搬运'),
+            h('span', { className: 'ilp-onb-num' }, '02 · 统一落入手账'),
             h('h3', { className: 'ilp-onb-step-h' }, '直接落进同一列表顶栏'),
           ),
-          h('p', { className: 'ilp-onb-step-p' }, '不去第二个存档页来回倒腾；平时 1–3 张直接铺开少点一次，攒超 3 张自动折叠旧卡。'),
+          h('p', { className: 'ilp-onb-step-p' }, '新卡片直接落在手账顶部，超过 3 张自动收起较早条目。'),
         ),
 
         makeConnectorSvg('ilp-conn-col-2'),
@@ -1879,7 +1874,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
           trackId: inferTrackIdFromTopic(topicTitle),
           source: 'manual',
           epistemic: 'explicit',
-          why: '由顺带私教工作台主动发起专心学习，通过一问一答闯关沉淀证据。',
+          why: '',
         },
       }).then(function (res) {
         var item = (res && res.item) || { title: topicTitle }
@@ -1917,7 +1912,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
         setTrackFilter('all')
         setOlderUnreadOpen(false)
         setExpandedQuizId(null)
-        showToast('已载入多 Agent 演示样本（含 6 条未看防刷屏示范）', true)
+        showToast('已载入示例数据', true)
       }).catch(function (err) {
         showToast('加载失败：' + err.message, false)
       })
@@ -1989,7 +1984,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
           delete next[row.id]
           return next
         })
-        showToast('已原地记为 2/4 讲过一轮，零搬运', !!(res && res.snapshot && res.snapshot.canUndo))
+        showToast('已记为 2/4 讲过一轮', !!(res && res.snapshot && res.snapshot.canUndo))
       }).catch(function (err) {
         showToast('升级记录失败：' + err.message, false)
       })
@@ -2035,7 +2030,6 @@ function makeWorkbenchComponent(React, ctx, bridge) {
     if (!snap) {
       return h('div', { className: 'ilp-wb' },
         h('div', { className: 'ilp-wb-inner' },
-          h('div', { className: 'ilp-eyebrow' }, '平时协作攒经验 · 一本手账零搬运'),
           h('h1', { className: 'ilp-h1' }, '顺带私教'),
           bridgeState.error
             ? h('div', { className: 'ilp-empty-card' },
@@ -2067,7 +2061,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
         trackTitle: trackObj ? trackObj.title : '',
         source: c.source,
         epistemic: c.epistemic || 'inferred',
-        sourceLabel: srcMeta.label + ' · 严选接住',
+        sourceLabel: srcMeta.label + ' · 自动记录',
         masteryTier: 0,
         masteryLabel: WORKBENCH_MASTERY_LABELS[0],
         title: c.title,
@@ -2278,7 +2272,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
           h('span', null,
             '还有 ',
             h('strong', null, String(extraCount) + ' 条'),
-            ' 更早顺手抓到的未看（已自动收起，避免把下方已学技能挤出首屏）',
+            ' 较早未看已收起',
           ),
         ),
         h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
@@ -2410,7 +2404,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
         renderDirectStudyBox(),
 
         isPreviewSamples && allRows.length > 0 ? h('div', { className: 'ilp-preview-banner', 'data-testid': 'ilp-preview-banner' },
-          h('span', null, '当前展示的是示例效果（不耗 Token）。看完可随时恢复初始空页面，再在平时对话里慢慢攒自己的手账。'),
+          h('span', null, '当前展示的是示例数据（不耗 Token），随时可清空恢复空手账。'),
           h('button', {
             type: 'button',
             className: 'ilp-btn line xs',
@@ -2921,11 +2915,11 @@ function makeLearnQuizFenceComponent(React) {
         props.inputActions.setDraft(msg)
         if (typeof props.inputActions.submit === 'function') {
           props.inputActions.submit()
-          setCopiedNote('已通过原生输入框发出选择：' + opt.key)
+          setCopiedNote('已发送选择：' + opt.key)
           return
         }
       }
-      setCopiedNote('已选 ' + opt.key + '（当前环境无输入框发送句柄）')
+      setCopiedNote('已选 ' + opt.key + '，当前无法自动发送，请手动回复')
     }
 
     function handlePickOption(opt) {
@@ -3170,8 +3164,7 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
 
     return h('aside', { className: 'ilp-drawer', 'data-testid': 'ilp-coach-drawer' },
       h('div', { className: 'ilp-drawer-box' },
-        h('div', { className: 'ilp-card-head' },
-          h('span', { className: 'ilp-badge-card' }, '边聊边学 · 不扰左边草稿'),
+        h('div', { className: 'ilp-card-head', style: { justifyContent: 'flex-end' } },
           h('button', {
             type: 'button',
             className: 'ilp-btn ghost xs',
