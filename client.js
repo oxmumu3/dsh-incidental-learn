@@ -636,7 +636,7 @@ const ILP_CSS = [
   // 4-segment behavioral mastery meter (supports both tier 0 unread and tiers 1..4)
   `${ILP_SURFACES} .ilp-meter{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap}`,
   `${ILP_SURFACES} .ilp-bars{display:inline-flex;align-items:center;gap:3px}`,
-  `${ILP_SURFACES} .ilp-bars span{width:12px;height:5px;border-radius:999px;background:var(--ilp-seg-empty)}`,
+  `${ILP_SURFACES} .ilp-bars span{width:12px;height:5px;border-radius:999px;corner-shape:round;background:var(--ilp-seg-empty)}`,
   `${ILP_SURFACES} .ilp-scene .ilp-bars{gap:2.5px}`,
   `${ILP_SURFACES} .ilp-scene .ilp-bars span{width:9px;height:4px}`,
   `${ILP_SURFACES} .ilp-meter[data-tier="1"] .ilp-bars span:nth-child(-n+1){background:var(--ilp-run)}`,
@@ -671,7 +671,7 @@ const ILP_CSS = [
   ':where(.ilp-wb) .ilp-ws-pill{max-inline-size:168px;min-block-size:34px;padding:4px 9px;border-radius:8px;border:1px solid var(--ilp-line);background:var(--ilp-panel);font-size:12px;color:var(--ilp-ink2)}',
   ':where(.ilp-wb) .ilp-chip-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}',
   ':where(.ilp-wb) .ilp-chip-prefix{font-size:11.5px;line-height:1.35;color:var(--ilp-ink3);padding-inline:2px}',
-  '.ilp-wb .ilp-chip{display:inline-flex;align-items:center;min-block-size:25px;padding:3px 10px;border-radius:999px;border:1px solid var(--ilp-line);background:var(--ilp-bg);font-size:11.5px;line-height:1.35;color:var(--ilp-ink2)}',
+  '.ilp-wb .ilp-chip{display:inline-flex;align-items:center;min-block-size:25px;padding:3px 10px;border-radius:999px;corner-shape:round;border:1px solid var(--ilp-line);background:var(--ilp-bg);font-size:11.5px;line-height:1.35;color:var(--ilp-ink2)}',
   '@media (hover:hover){.ilp-wb .ilp-chip:hover:not(:disabled){border-color:var(--ilp-line2);background:var(--ilp-sub);color:var(--ilp-ink)}}',
 
   // Visual 3-Step Storyboard + Principle Guide (unboxed on 0/0 empty, softly boxed when reopened)
@@ -696,7 +696,7 @@ const ILP_CSS = [
   ':where(.ilp-wb) .ilp-conn-col-2{grid-column:4;grid-row:1}',
   ':where(.ilp-wb) .ilp-step-col-3{grid-column:5}',
   ':where(.ilp-wb) .ilp-step-connector{align-self:center;justify-self:center;display:flex;align-items:center;justify-content:center}',
-  ':where(.ilp-wb) .ilp-conn-badge{width:24px;height:24px;border-radius:999px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);color:var(--ilp-ink3);display:inline-flex;align-items:center;justify-content:center}',
+  ':where(.ilp-wb) .ilp-conn-badge{width:24px;height:24px;border-radius:999px;corner-shape:round;border:1px solid var(--ilp-line2);background:var(--ilp-panel);color:var(--ilp-ink3);display:inline-flex;align-items:center;justify-content:center}',
   ':where(.ilp-wb) .ilp-scene{border-radius:10px;border:1px solid var(--ilp-line);background:var(--ilp-bg);padding:9px 10px;display:flex;flex-direction:column;justify-content:space-between;gap:6px;min-width:0;overflow:hidden}',
   ':where(.ilp-wb) .ilp-step-head{display:flex;flex-direction:column;gap:2px;min-width:0}',
   ':where(.ilp-wb) .ilp-onb-num{font-size:11.5px;line-height:1.35;font-variant-numeric:tabular-nums;font-weight:600;color:var(--ilp-ink3)}',
@@ -706,7 +706,7 @@ const ILP_CSS = [
   // Step 01 Wireframe
   ':where(.ilp-wb) .ilp-wf-user{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0}',
   ':where(.ilp-wb) .ilp-wf-u-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:6px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);font-size:10px;font-weight:500;color:var(--ilp-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}',
-  ':where(.ilp-wb) .ilp-wf-dot-role{width:13px;height:13px;border-radius:999px;border:1px solid var(--ilp-line2);background:var(--ilp-sub);font-size:8.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;color:var(--ilp-ink2);flex:none}',
+  ':where(.ilp-wb) .ilp-wf-dot-role{width:13px;height:13px;border-radius:999px;corner-shape:round;border:1px solid var(--ilp-line2);background:var(--ilp-sub);font-size:8.5px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;color:var(--ilp-ink2);flex:none}',
   ':where(.ilp-wb) .ilp-wf-quiet{font-size:9.5px;color:var(--ilp-ink3);white-space:nowrap;flex:none}',
   ':where(.ilp-wb) .ilp-wf-card{border-radius:7px;border:1px solid var(--ilp-run-line);background:var(--ilp-run-bg);padding:7px 8px;display:flex;flex-direction:column;gap:5px}',
   ':where(.ilp-wb) .ilp-wf-card-head{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:10px;font-weight:600;color:var(--ilp-run)}',
@@ -734,7 +734,7 @@ const ILP_CSS = [
   // Step 03 Wireframe: Multi-source funnel
   ':where(.ilp-wb) .ilp-source-badge{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:500;padding:2px 6px;border-radius:5px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);color:var(--ilp-ink2);white-space:nowrap}',
   ':where(.ilp-wb) .ilp-source-badge.is-local{border-color:var(--ilp-run-line);background:var(--ilp-run-bg);color:var(--ilp-run)}',
-  ':where(.ilp-wb) .ilp-source-dot{width:5px;height:5px;border-radius:999px;background:currentColor;flex:none}',
+  ':where(.ilp-wb) .ilp-source-dot{width:5px;height:5px;border-radius:999px;corner-shape:round;background:currentColor;flex:none}',
   ':where(.ilp-wb) .ilp-funnel-sources{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0}',
   ':where(.ilp-wb) .ilp-funnel-svg{width:100%;height:18px;display:block;color:var(--ilp-line2)}',
   ':where(.ilp-wb) .ilp-delta-track{border-radius:7px;border:1px solid var(--ilp-line);background:var(--ilp-panel);padding:6px 8px;display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}',
@@ -744,7 +744,7 @@ const ILP_CSS = [
   // Unified Plan A Toolbar & Filter Pills
   ':where(.ilp-wb) .ilp-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;min-width:0}',
   ':where(.ilp-wb) .ilp-filter-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}',
-  '.ilp-wb .ilp-filter-pill{display:inline-flex;align-items:center;gap:5px;min-block-size:28px;padding:4px 9px;border-radius:999px;border:1px solid var(--ilp-line);background:var(--ilp-panel);font-size:11.5px;line-height:1.35;color:var(--ilp-ink2);font-variant-numeric:tabular-nums;white-space:nowrap}',
+  '.ilp-wb .ilp-filter-pill{display:inline-flex;align-items:center;gap:5px;min-block-size:28px;padding:4px 9px;border-radius:999px;corner-shape:round;border:1px solid var(--ilp-line);background:var(--ilp-panel);font-size:11.5px;line-height:1.35;color:var(--ilp-ink2);font-variant-numeric:tabular-nums;white-space:nowrap}',
   '@media (hover:hover){.ilp-wb .ilp-filter-pill:hover{background:var(--ilp-hover);color:var(--ilp-ink)}}',
   '.ilp-wb .ilp-filter-pill[aria-pressed="true"]{border-color:var(--ilp-pri);background:var(--ilp-pri);color:var(--ilp-on-pri);font-weight:600}',
   ':where(.ilp-wb) .ilp-toolbar-acts{display:flex;align-items:center;flex-wrap:wrap;gap:6px}',
@@ -805,7 +805,7 @@ const ILP_CSS = [
   `${ILP_SURFACES} .ilp-stage-node.done{border-color:var(--ilp-ok-line);background:var(--ilp-ok-soft);color:var(--ilp-ok);font-weight:600}`,
   `${ILP_SURFACES} .ilp-stage-node.curr{border-color:var(--ilp-run);background:var(--ilp-run-soft);color:var(--ilp-run);font-weight:600}`,
   `${ILP_SURFACES} .ilp-station{padding:11px 13px;border-radius:10px;border:1px solid var(--ilp-line);background:var(--ilp-bg);display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:10px;align-items:center;min-width:0}`,
-  `${ILP_SURFACES} .ilp-station-num{width:28px;height:28px;border-radius:50%;background:var(--ilp-run-soft);border:1px solid var(--ilp-run-line);color:var(--ilp-run);display:grid;place-items:center;font-weight:700;font-size:12px}`,
+  `${ILP_SURFACES} .ilp-station-num{width:28px;height:28px;border-radius:50%;corner-shape:round;background:var(--ilp-run-soft);border:1px solid var(--ilp-run-line);color:var(--ilp-run);display:grid;place-items:center;font-weight:700;font-size:12px}`,
 
   // Markdown Fences (`shield`, `learn-quiz`, `learn-pass`)
   '.ilp-fence{container-type:inline-size;container-name:ilpfence;width:100%;max-width:100%;min-width:0;margin:8px 0}',
@@ -896,12 +896,12 @@ const ILP_CSS = [
   `${ILP_SURFACES} .ilp-drawer-fb{padding:11px 12px;border-radius:var(--ilp-r-sm);border:1px solid var(--ilp-line);background:var(--ilp-sub);font-size:13px;line-height:1.54;display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}`,
 
   // Composer Right Calm Neutral Pill & Tool Receipt
-  '.ilp-pill{height:26px;padding:0 10px;border-radius:999px;border:1px solid var(--ilp-line2);background:var(--ilp-sub);color:var(--ilp-ink2);font-size:11.5px;font-weight:500;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;cursor:pointer}',
+  '.ilp-pill{height:26px;padding:0 10px;border-radius:999px;corner-shape:round;border:1px solid var(--ilp-line2);background:var(--ilp-sub);color:var(--ilp-ink2);font-size:11.5px;font-weight:500;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;cursor:pointer}',
   '@media (hover:hover){.ilp-pill:hover{background:var(--ilp-hover);color:var(--ilp-ink)}}',
   '.ilp-tool{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ilp-ink2);padding:4px 0}',
 
   // Native <dialog closedby="any"> Modal (display scoped strictly to [open]; scroll-chain contained; zero 100vw)
-  'dialog.ilp-dialog{margin:auto;padding:0;border:1px solid var(--ilp-line2);border-radius:18px;background:var(--ilp-panel);color:var(--ilp-ink);inline-size:min(600px,calc(100dvw - 28px));max-block-size:min(84dvh,700px);box-shadow:0 24px 64px rgba(0,0,0,.28);overflow:hidden}',
+  'dialog.ilp-dialog{container-type:inline-size;container-name:ilpdlg;margin:auto;padding:0;border:1px solid var(--ilp-line2);border-radius:18px;background:var(--ilp-panel);color:var(--ilp-ink);inline-size:min(600px,calc(100dvw - 28px));max-block-size:min(84dvh,700px);box-shadow:0 24px 64px rgba(0,0,0,.28);overflow:hidden}',
   'dialog.ilp-dialog[open]{display:flex;flex-direction:column}',
   'dialog.ilp-dialog:modal{overscroll-behavior:contain}',
   'dialog.ilp-dialog::backdrop{background:rgba(12,14,18,.56);backdrop-filter:blur(3px);overflow:hidden;overscroll-behavior:contain}',
@@ -913,7 +913,7 @@ const ILP_CSS = [
 
   // Compact Non-Wrapping Undo Toast (fits 390px narrow screen cleanly)
   ':where(.ilp-wb) .ilp-toast{position:sticky;bottom:14px;align-self:center;z-index:20;display:inline-flex;align-items:center;flex-wrap:nowrap;gap:10px;padding:8px 14px;border-radius:12px;border:1px solid var(--ilp-line2);background:var(--ilp-panel);color:var(--ilp-ink);font-size:12.5px;font-weight:500;box-shadow:0 10px 28px rgba(0,0,0,.16);max-inline-size:100%}',
-  ':where(.ilp-wb) .ilp-toast-dot{width:7px;height:7px;border-radius:999px;background:var(--ilp-ok);flex:none}',
+  ':where(.ilp-wb) .ilp-toast-dot{width:7px;height:7px;border-radius:999px;corner-shape:round;background:var(--ilp-ok);flex:none}',
   ':where(.ilp-wb) .ilp-toast-text{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   ':where(.ilp-wb) .ilp-toast button{flex:none;white-space:nowrap;color:var(--ilp-run);font-weight:600}',
   ':where(.ilp-wb) .ilp-colophon{margin-top:24px;padding-top:14px;border-top:1px solid var(--ilp-line);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;font-size:12px;color:var(--ilp-ink3)}',
@@ -924,7 +924,7 @@ const ILP_CSS = [
   '@media (pointer:coarse){',
   '  :where(.ilp-wb) .ilp-intent-input,:where(.ilp-wb) .ilp-ws-pill{font-size:16px}',
   '}',
-  '@media (max-width:580px){',
+  '@container ilpdlg (max-width:540px){',
   '  dialog.ilp-dialog .ilp-compare-grid,dialog.ilp-dialog .ilp-station{grid-template-columns:minmax(0,1fr)}',
   '  dialog.ilp-dialog .ilp-stage-track{grid-template-columns:repeat(2,minmax(0,1fr))}',
   '}',
