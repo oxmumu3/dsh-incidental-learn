@@ -1097,10 +1097,10 @@ function createClientLedgerBridge() {
   }
 }
 
-// Reactive per-session + latest store for right-sidebar 90s drawer payloads.
+// A drawer points to one card. Never borrow another conversation on a miss.
 function createCoachSessionStore() {
-  var bySession = new Map()
-  var latestPayload = null
+  var cards = new Map()
+  var nextKey = 0
   var listeners = new Set()
 
   function notify() {
@@ -1111,15 +1111,24 @@ function createCoachSessionStore() {
 
   return {
     setPayload: function (sessionId, cardKey, cardData) {
-      var record = { sessionId: sessionId || '', cardKey: cardKey || '', card: cardData }
-      if (sessionId) bySession.set(sessionId, record)
-      latestPayload = record
+      var record = { sessionId: sessionId || '', cardKey: cardKey || '', card: cardData, entryId: String(++nextKey) }
+      cards.set(record.entryId, record)
+      if (cards.size > 128) cards.delete(cards.keys().next().value)
       notify()
       return record
     },
-    getPayload: function (sessionId) {
-      if (sessionId && bySession.has(sessionId)) return bySession.get(sessionId)
-      return latestPayload
+    getPayload: function (sessionId, cardKey, entryId) {
+      if (entryId) {
+        var exact = cards.get(entryId)
+        return exact && exact.sessionId === sessionId && exact.cardKey === cardKey ? exact : null
+      }
+      if (!sessionId) return null
+      // Older tabs did not carry an entry id. Only match in the same session.
+      var found = null
+      cards.forEach(function (row) {
+        if (row.sessionId === sessionId && (!cardKey || row.cardKey === cardKey)) found = row
+      })
+      return found
     },
     subscribe: function (fn) {
       listeners.add(fn)
@@ -1187,50 +1196,45 @@ function hashCardKey(parsed, fallbackSeed) {
   return 'card-' + Math.abs(hVal).toString(36)
 }
 
-function openDeepLearnSession(ctx, item, preferredWorkspaceId) {
+async function openDeepLearnSession(ctx, item, preferredWorkspaceId) {
   var prompt = (item && typeof item.promptOverride === 'string')
     ? item.promptOverride
     : buildDeepLearnStarterPrompt(item)
-  return postLearnAction('ensure_practice_workspace', {}).then(function (res) {
-    var wsId = preferredWorkspaceId || (res && res.workspace && res.workspace.workspaceId)
-    var layout = getHostService(ctx, 'layout')
-    var uiWorkspace = getHostService(ctx, 'uiWorkspace')
-    var sessions = getHostService(ctx, 'sessions')
-    var conv = getHostService(ctx, 'conversation')
-
-    if (layout && typeof layout.selectPanel === 'function') {
-      try { layout.selectPanel(null) } catch (_e) {}
+  var layout = getHostService(ctx, 'layout')
+  var ui = getHostService(ctx, 'uiWorkspace')
+  var sessions = getHostService(ctx, 'sessions')
+  if (!sessions || typeof sessions.create !== 'function' || typeof sessions.retain !== 'function' ||
+      typeof sessions.binding !== 'function' || !ui || typeof ui.openSession !== 'function') {
+    throw new Error('暂时无法打开独立学习会话，没有发送。')
+  }
+  var res = preferredWorkspaceId ? null : await postLearnAction('ensure_practice_workspace', {})
+  var workspaceId = preferredWorkspaceId || (res && res.workspace && res.workspace.workspaceId)
+  if (!workspaceId) throw new Error('学习工作区尚未就绪，没有发送。')
+  var id = await sessions.create({ workspaceId: workspaceId, agentPreset: 'standard' })
+  if (typeof id !== 'string' || !id) throw new Error('未确认新会话，没有发送。')
+  var ref = sessions.retain(id, { source: 'controllerOperation', facets: { conversation: true } })
+  try {
+    await ref.ready
+    var binding = ref.binding
+    if (!binding || binding.sessionId !== id || sessions.binding(id) !== binding ||
+        !binding.session || typeof binding.session.prompt !== 'function') {
+      throw new Error('学习会话连接已变化，没有发送。')
     }
-
-    if (uiWorkspace && typeof uiWorkspace.openWorkspace === 'function' && sessions && conv && conv.input && wsId) {
-      return uiWorkspace.openWorkspace(wsId, function (sessionId) {
-        try {
-          var binding = typeof sessions.binding === 'function' ? sessions.binding(sessionId) : null
-          if (binding && typeof conv.input.requestDraftInitialization === 'function') {
-            conv.input.requestDraftInitialization(binding, {
-              prompt: prompt,
-              whenDraftExists: 'replace',
-            })
-          }
-          setTimeout(function () {
-            try {
-              if (conv.input && typeof conv.input.shell === 'function') {
-                conv.input.shell(sessionId).submit('queue', 'click')
-              }
-            } catch (_e2) {}
-          }, 90)
-        } catch (_e3) {}
-      })
+    // Send only the generated prompt. Never initialize, replace or submit a
+    // shared composer draft, even if another tab is opened while we wait.
+    var result = await binding.session.prompt([{ type: 'text', text: prompt }], 'queue')
+    if (!result || result.ok !== true || !result.value || result.value.accepted !== true) {
+      throw new Error('未确认学习会话已接收，请先查看会话记录。')
     }
-
-    if (uiWorkspace && typeof uiWorkspace.startSession === 'function') {
-      uiWorkspace.startSession(wsId || undefined, {
-        prompt: prompt,
-        whenDraftExists: 'replace',
-      })
+    try {
+      await ui.openSession(id)
+      if (layout && typeof layout.selectPanel === 'function') layout.selectPanel(null)
+    } catch (_e) {
+      throw new Error('学习内容已发送，请在会话列表中打开新会话。')
     }
-    return { workspaceId: wsId, prompt: prompt }
-  })
+  } finally {
+    ref.release()
+  }
 }
 
 function renderBrandSproutPaths(h) {
@@ -1878,8 +1882,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
         },
       }).then(function (res) {
         var item = (res && res.item) || { title: topicTitle }
-        setDirectTopic('')
-        return openDeepLearnSession(ctx, item, effectiveWsId)
+        return openDeepLearnSession(ctx, item, effectiveWsId).then(function () { setDirectTopic(function (now) { return now === directTopic ? '' : now }) })
       }).then(function () {
         setStartingDirect(false)
       }).catch(function (err) {
@@ -2720,12 +2723,13 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
     }
 
     function handleOpenCoach() {
-      coachStore.setPayload(props && props.sessionId, cardKey, parsed)
+      var entry = coachStore.setPayload(props && props.sessionId, cardKey, parsed)
       var sr = getHostService(ctx, 'sidebarRight')
       if (sr && typeof sr.openTab === 'function') {
         sr.openTab(COACH_TAB_KIND, {
           params: {
             cardKey: cardKey,
+            entryId: entry.entryId,
             sessionId: (props && props.sessionId) || '',
           },
         })
@@ -3090,32 +3094,16 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
     var storeTickTuple = React.useState(0)
     var setStoreTick = storeTickTuple[1]
 
-    var selectedTuple = React.useState(null)
-    var selectedKey = selectedTuple[0]
-    var setSelectedKey = selectedTuple[1]
-
-    var resultTuple = React.useState(null)
-    var drillResult = resultTuple[0]
-    var setDrillResult = resultTuple[1]
-    var [drawerPeeked, setDrawerPeeked] = React.useState(false)
-    var drillRequestRef = React.useRef(null)
-
     React.useEffect(function () {
       ensureStyleInjected()
-      var off = coachStore.subscribe(function () {
-        setStoreTick(function (v) { return v + 1 })
-        setSelectedKey(null)
-        setDrillResult(null)
-        setDrawerPeeked(false)
-        drillRequestRef.current = null
-      })
-      return off
+      return coachStore.subscribe(function () { setStoreTick(function (v) { return v + 1 }) })
     }, [])
 
     var tabInfo = props && typeof props.useTabInfo === 'function' ? props.useTabInfo() : null
     var params = (tabInfo && tabInfo.tab && tabInfo.tab.navigation && tabInfo.tab.navigation.params) || {}
-    var activeSessionId = params.sessionId || (props && props.sessionId) || ''
-    var payload = coachStore.getPayload(activeSessionId)
+    var sessionId = (props && props.sessionId) || params.sessionId || ''
+    var mismatch = params.sessionId && params.sessionId !== sessionId
+    var payload = mismatch ? null : coachStore.getPayload(sessionId, params.cardKey, params.entryId)
     var card = payload && payload.card
 
     if (!card) {
@@ -3127,6 +3115,22 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
       )
     }
 
+    return h(Drill, { key: payload.entryId, card: card, tabInfo: tabInfo })
+  }
+
+  function Drill(props) {
+    var h = React.createElement
+    var card = props.card
+    var tabInfo = props.tabInfo
+    var [selectedKey, setSelectedKey] = React.useState(null)
+    var [drillResult, setDrillResult] = React.useState(null)
+    var [drawerPeeked, setDrawerPeeked] = React.useState(false)
+    var [opening, setOpening] = React.useState(false)
+    var [openError, setOpenError] = React.useState('')
+    var drillRequestRef = React.useRef(null)
+    React.useEffect(function () {
+      return function () { drillRequestRef.current = null }
+    }, [])
     var quiz = card.quiz || sanitizeQuizBlock(null, card.title, card.why, card.rejected, card.probe)
     var chosenOpt = quiz.options.find(function (o) { return o.key === selectedKey }) || null
     var revealed = !!chosenOpt || drawerPeeked
@@ -3210,8 +3214,17 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
             h('button', {
               type: 'button',
               className: 'ilp-btn line xs',
-              onClick: function () { openDeepLearnSession(ctx, card).catch(function () {}) },
-            }, '转去新会话深学'),
+              disabled: opening,
+              onClick: function () {
+                if (opening) return
+                setOpening(true)
+                setOpenError('')
+                openDeepLearnSession(ctx, card).catch(function (err) {
+                  setOpenError(err.message || '暂时无法打开学习会话。')
+                }).finally(function () { setOpening(false) })
+              },
+            }, opening ? '正在打开…' : '转去新会话深学'),
+            openError ? h('span', { role: 'alert' }, openError) : null,
             h('button', {
               type: 'button',
               className: 'ilp-btn ghost xs',

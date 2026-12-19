@@ -580,7 +580,7 @@ test('starter samples provide three choices and vary the correct key', () => {
   }
 })
 
-async function loadCompiledClient(snapshot = { tracks: [], triage: [], items: [] }, workspaces = []) {
+async function loadCompiledClient(snapshot = { tracks: [], triage: [], items: [] }, workspaces = [], host = {}) {
   const vm = await import('node:vm')
   const code = fs.readFileSync(path.join(ROOT, 'client.js'), 'utf8')
   let loaded = null
@@ -625,6 +625,7 @@ async function loadCompiledClient(snapshot = { tracks: [], triage: [], items: []
     layout: { selectPanel() {} },
     uiWorkspace: { openWorkspace(id) { opened.push(id) } },
     sidebarRight: { openTab() {} },
+    ...host,
     effect: fn => fn(),
     sidebarRightTabs: { register: () => () => {} },
     slots: { inject: (_n, fn) => fn(), register: (opts, Comp) => { regs.push({ opts, Comp }); return () => {} }, entriesOfSlot: () => [], subscribe: () => () => {} },
@@ -794,4 +795,60 @@ test('brand icon manifest and client bundle use chat-sprout glyph without legacy
   const clientJs = fs.readFileSync(path.join(ROOT, 'client.js'), 'utf8')
   assert.match(clientJs, /M4\.2 12/)
   assert.equal(clientJs.includes('M12 3L4.5'), false)
+})
+
+test('drawer stays on the requested session and card even when the latest card changes',async()=>{
+  const shown=[]
+  const {mount,requests}=await loadCompiledClient(undefined,[],{sidebarRight:{openTab(_,info){shown.push(info.params)}}})
+  function show(sessionId,title) {
+    const card={...STARTER_SAMPLE_PACK.triage[0],title,id:'test-'+title}
+    const shield=mount('conversation.chat.markdown.fence','shield',{sessionId,code:JSON.stringify(card)})
+    shield.byId('ilp-shield-coach-btn').props.onClick()
+  }
+  function drawer(sessionId,params) {
+    return mount('sidebar.right.pane.tab','@oxmumu3/dsh-incidental-learn/coach',{sessionId,useTabInfo:()=>({tab:{navigation:{params}}})})
+  }
+  show('A','第一张')
+  assert.ok(drawer('B',{}).byId('ilp-coach-drawer-empty'))
+  assert.ok(drawer('B',shown[0]).byId('ilp-coach-drawer-empty'))
+  show('A','第二张')
+  show('B','第三张')
+  const first=drawer('A',shown[0])
+  assert.equal(first.byClass('ilp-card-title')[0].children[0],'第一张')
+  assert.equal(drawer('A',shown[1]).byClass('ilp-card-title')[0].children[0],'第二张')
+  first.byId('ilp-drawer-opt-B').props.onClick()
+  assert.equal(requests.at(-1).card.title,'第一张')
+})
+
+test('deep study submits only the generated text to a verified new binding and never touches the composer',async()=>{
+  for(const mode of ['success','mismatch','unbound','rejected']){
+    let submitted=0, touched=0, opened=0, released=0
+    const binding={sessionId:'fresh',session:{async prompt(parts,method){
+      submitted++
+      assert.equal(method,'queue')
+      assert.match(parts[0].text,new RegExp(STARTER_SAMPLE_PACK.triage[0].title.slice(0,3)))
+      return {ok:true,value:{accepted:mode!=='rejected'}}
+    }}}
+    const host={
+      conversation:{input:{requestDraftInitialization(){touched++},shell(){touched++}}},
+      sessions:{async create({workspaceId}){assert.equal(workspaceId,'ws-fallback');return 'fresh'},
+        retain(id){return{binding:mode==='unbound'?null:binding,ready:Promise.resolve(),release(){released++}}},
+        binding(){return mode==='mismatch'?{}:binding}},
+      uiWorkspace:{openWorkspace(){touched++},openSession(id){assert.equal(id,'fresh');opened++}},
+    }
+    const {mount}=await loadCompiledClient(undefined,[],host)
+    const shield=mount('conversation.chat.markdown.fence','shield',{sessionId:'A',code:JSON.stringify(STARTER_SAMPLE_PACK.triage[0])})
+    shield.byId('ilp-shield-coach-btn').props.onClick()
+    const drawer=mount('sidebar.right.pane.tab','@oxmumu3/dsh-incidental-learn/coach',{sessionId:'A'})
+    drawer.byId('ilp-drawer-peek-btn').props.onClick()
+    drawer.render()
+    drawer.byClass('ilp-btn').find(b=>b.children.includes('转去新会话深学')).props.onClick()
+    await new Promise(r=>setImmediate(r))
+    const tree=drawer.render()
+    assert.equal(submitted,['success','rejected'].includes(mode)?1:0,mode)
+    assert.equal(opened,mode==='success'?1:0,mode)
+    assert.equal(touched,0)
+    assert.equal(released,1)
+    assert.equal(findAll(tree,n=>n.props?.role==='alert').length,mode==='success'?0:1)
+  }
 })
