@@ -1086,7 +1086,7 @@ try {
   await delay(100)
 
   await ui.evaluate(`document.querySelector('[data-testid="ilp-strip-summary"]').click()`)
-  const expandedLightCheck = await ui.waitFor('strip details expanded with blind quiz first', () => ui.evaluate(`(() => {
+  const expandedLightCheck = await ui.waitFor('strip details expanded with 3s direct-read facts', () => ui.evaluate(`(() => {
     const details = document.querySelector('[data-testid="ilp-shield-card"]')
     if (!details || !details.open) return null
     const topic = details.querySelector('.ilp-strip-topic')
@@ -1094,41 +1094,42 @@ try {
       open: details.open,
       topicFontWeight: getComputedStyle(topic).fontWeight,
       topicColorCss: getComputedStyle(topic).color,
-      hasFactsBeforeGuess: Boolean(details.querySelector('.ilp-facts-compact')),
-      hasPeekBtn: Boolean(details.querySelector('[data-testid="ilp-shield-peek-btn"]')),
+      hasFactsDirectly: Boolean(details.querySelector('.ilp-facts-compact')),
+      hasForcedQuiz: Boolean(details.querySelector('[data-testid^="ilp-shield-opt-"]')),
     }
   })()`), 6000)
   assert.equal(expandedLightCheck.open, true, 'clicking summary must expand strip details')
   assert.equal(expandedLightCheck.topicFontWeight, '400', 'expanded strip topic must stay unbolded (400)')
   assert.equal(expandedLightCheck.topicColorCss, collapsedLightCheck.topicColorCss, 'expanded strip topic must stay muted gray')
-  assert.equal(expandedLightCheck.hasFactsBeforeGuess, false, 'expanded strip must wait for answer/peek before showing conclusions')
-  assert.equal(expandedLightCheck.hasPeekBtn, true, 'expanded strip must show 直接看结论 button')
+  assert.equal(expandedLightCheck.hasFactsDirectly, true, 'expanded strip must show 3s direct-read conclusions immediately')
+  assert.equal(expandedLightCheck.hasForcedQuiz, false, 'expanded strip must not force an A/B/C quiz inside work chat')
 
   await ui.evaluate(`document.querySelector('[data-testid="ilp-shield-coach-btn"]').click()`)
-  await ui.waitFor('right sidebar learning drawer mounted and slid open', () => ui.evaluate(`(() => {
+  await ui.waitFor('right sidebar side-chat drawer mounted and slid open', () => ui.evaluate(`(() => {
     const el = document.querySelector('[data-testid="ilp-coach-drawer"]')
     if (!el) return false
     const r = el.getBoundingClientRect()
-    return r.width >= 260 && r.height >= 200
+    return r.width >= 260 && r.height >= 200 && Boolean(el.querySelector('[data-testid="ilp-side-input"]'))
   })()`), 10000)
   await delay(250)
 
-  // Capture @2x screenshot of live chat + expanded blind strip + right learning drawer + preserved draft
+  // Capture @2x screenshot of live chat + expanded 3s direct-read strip + right side-chat drawer + preserved draft
   const shot05 = await ui.command('Page.captureScreenshot', { format: 'png', fromSurface: true })
   fs.writeFileSync(path.join(OUT_DIR, '05-chat-strip-and-right-drawer-1440-light.png'), Buffer.from(shot05.data, 'base64'))
   shots.push({ name: '05-chat-strip-and-right-drawer-1440-light.png', width: 1440, height: 900, theme: 'light' })
 
-  // Test peek reveal on strip ("直接看结论")
-  await ui.evaluate(`document.querySelector('[data-testid="ilp-shield-peek-btn"]').click()`)
-  await ui.waitFor('strip facts revealed after peek', () => ui.evaluate(`Boolean(document.querySelector('[data-testid="ilp-shield-card"] .ilp-facts-compact'))`), 5000)
-
-  // Answer option A in right drawer -> verify tier upgrades & main composer draft stays untouched!
-  await ui.evaluate(`document.querySelector('[data-testid="ilp-drawer-opt-A"]').click()`)
-  await ui.waitFor('drawer feedback shown', () => ui.evaluate(`Boolean(document.querySelector('[data-testid="ilp-drawer-feedback"]'))`), 8000)
+  // Trigger one side-chat follow-up chip -> verify response & main composer draft untouched!
+  await ui.evaluate(`document.querySelector('[data-testid="ilp-side-chip-0"]').click()`)
+  await ui.waitFor('side-chat user bubble and response or fallback rendered', () => ui.evaluate(`Boolean(document.querySelector('[data-testid="ilp-side-msg-user"]')) && (Boolean(document.querySelector('[data-testid="ilp-side-msg-assistant"]')) || Boolean(document.querySelector('[data-testid="ilp-side-error"]')))`), 15000)
+  const sideGradBtn = await ui.evaluate(`Boolean(document.querySelector('[data-testid="ilp-side-graduate-btn"]'))`)
+  if (sideGradBtn) {
+    await ui.evaluate(`document.querySelector('[data-testid="ilp-side-graduate-btn"]').click()`)
+    await ui.waitFor('side-chat graduation receipt shown', () => ui.evaluate(`Boolean(document.querySelector('[data-testid="ilp-side-receipt"]'))`), 8000)
+  }
   const draftAfterDrawer = await ui.evaluate(`document.querySelector('[contenteditable="true"]')?.innerText?.trim()`)
   assert.ok(draftAfterDrawer.includes('正在写的业务代码说明'), `Right drawer must not disturb main composer draft; got: ${draftAfterDrawer}`)
 
-  // Click 「存进技能库」 -> promotes via save_explicit & updates digest pill in conversation.input.right!
+  // Click 「存进手账」 -> promotes via save_explicit & updates digest pill in conversation.input.right!
   await ui.evaluate(`document.querySelector('[data-testid="ilp-shield-capture-btn"]').click()`)
   const shieldFb = await ui.waitFor('shield direct save feedback', () => ui.evaluate(`document.querySelector('[data-testid="ilp-shield-feedback"]')?.textContent || null`), 8000)
   assert.match(shieldFb, /已存进顺带私教手账|已在技能手账中|已存进个人技能库|已在技能库中/)

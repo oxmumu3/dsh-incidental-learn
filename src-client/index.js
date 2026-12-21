@@ -4,6 +4,7 @@
 
 var VIEW_URL = '/api/incidental_learn/view'
 var ACTION_URL = '/api/incidental_learn/action'
+var COACH_CHAT_URL = '/api/incidental_learn/coach_chat'
 var WORKBENCH_MASTERY_LABELS = ['0/4 待看', '1/4 已记下', '2/4 测过', '3/4 能复述', '4/4 已吃透']
 
 function loadReact() {
@@ -123,9 +124,10 @@ function createClientLedgerBridge() {
   }
 }
 
-// A drawer points to one card. Never borrow another conversation on a miss.
+// A drawer points to one card and keeps its own side-chat history.
 function createCoachSessionStore() {
   var cards = new Map()
+  var chatStates = new Map()
   var nextKey = 0
   var listeners = new Set()
 
@@ -139,7 +141,11 @@ function createCoachSessionStore() {
     setPayload: function (sessionId, cardKey, cardData) {
       var record = { sessionId: sessionId || '', cardKey: cardKey || '', card: cardData, entryId: String(++nextKey) }
       cards.set(record.entryId, record)
-      if (cards.size > 128) cards.delete(cards.keys().next().value)
+      if (cards.size > 128) {
+        var oldestKey = cards.keys().next().value
+        cards.delete(oldestKey)
+        chatStates.delete(oldestKey)
+      }
       notify()
       return record
     },
@@ -156,11 +162,168 @@ function createCoachSessionStore() {
       })
       return found
     },
+    getChatState: function (entryId) {
+      return (entryId && chatStates.get(entryId)) || { messages: [], graduated: false, receipt: null }
+    },
+    setChatState: function (entryId, nextState) {
+      if (!entryId) return
+      chatStates.set(entryId, nextState)
+    },
     subscribe: function (fn) {
       listeners.add(fn)
       return function () { listeners.delete(fn) }
     },
   }
+}
+
+function buildSideStarterChips(card) {
+  var probe = card && typeof card.probe === 'string' ? card.probe.trim() : ''
+  var firstChip = (probe && probe.length <= 38) ? probe : '把核心原因用大白话讲透'
+  return [
+    firstChip,
+    '什么时候不该用这套方案？举个反例',
+    '换个场景考我一题',
+  ]
+}
+
+function renderInlineRichSegments(h, line, keyPrefix) {
+  var out = []
+  var re = /(`[^`]+`|\*\*[^*]+\*\*)/g
+  var lastIndex = 0
+  var match
+  var idx = 0
+  while ((match = re.exec(line)) !== null) {
+    if (match.index > lastIndex) {
+      out.push(line.slice(lastIndex, match.index))
+    }
+    var token = match[0]
+    if (token.charAt(0) === '`') {
+      out.push(h('code', { key: keyPrefix + '-c-' + (idx++) }, token.slice(1, -1)))
+    } else {
+      out.push(h('strong', { key: keyPrefix + '-b-' + (idx++) }, token.slice(2, -2)))
+    }
+    lastIndex = re.lastIndex
+  }
+  if (lastIndex < line.length) {
+    out.push(line.slice(lastIndex))
+  }
+  return out
+}
+
+function renderSideRichText(h, text) {
+  var raw = String(text || '').replace(/\r\n/g, '\n')
+  var paragraphs = raw.split(/\n{2,}/)
+  return paragraphs.map(function (para, pIdx) {
+    var lines = para.split('\n')
+    var children = []
+    lines.forEach(function (line, lIdx) {
+      if (lIdx > 0) children.push(h('br', { key: 'br-' + pIdx + '-' + lIdx }))
+      var segs = renderInlineRichSegments(h, line, 'p' + pIdx + 'l' + lIdx)
+      segs.forEach(function (seg) { children.push(seg) })
+    })
+    return h('p', { key: 'p-' + pIdx }, children)
+  })
+}
+
+function streamCoachChat(options) {
+  var card = options.card
+  var messages = options.messages
+  var signal = options.signal
+  var onDelta = options.onDelta
+
+  return fetch(COACH_CHAT_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream, application/json',
+    },
+    body: JSON.stringify({
+      card: {
+        title: card.title,
+        why: card.why,
+        rejected: card.rejected,
+        probe: card.probe,
+        trackId: card.trackId,
+      },
+      messages: messages,
+      stream: true,
+    }),
+    signal: signal,
+  }).then(function (res) {
+    var ctype = (res.headers && res.headers.get && res.headers.get('content-type')) || ''
+    if (!res.ok) {
+      return res.json().catch(function () { return {} }).then(function (data) {
+        var err = new Error((data && data.error) || ('HTTP ' + res.status))
+        if (data && data.code) err.code = data.code
+        throw err
+      })
+    }
+    if (ctype.toLowerCase().indexOf('text/event-stream') >= 0 && res.body && typeof res.body.getReader === 'function') {
+      var reader = res.body.getReader()
+      var decoder = new TextDecoder('utf-8')
+      var buffer = ''
+      var accumulated = ''
+      var finished = false
+      var finalReply = ''
+      var finalModel = ''
+
+      function handleLine(rawLine) {
+        var line = rawLine.trim()
+        if (line.indexOf('data:') !== 0) return
+        var jsonStr = line.slice(5).trim()
+        if (!jsonStr) return
+        var evt
+        try { evt = JSON.parse(jsonStr) } catch (_e) { return }
+        if (!evt || typeof evt !== 'object') return
+        if (evt.type === 'delta' && typeof evt.text === 'string') {
+          accumulated += evt.text
+          if (typeof onDelta === 'function') onDelta(evt.text, accumulated)
+        } else if (evt.type === 'done') {
+          finished = true
+          finalReply = typeof evt.text === 'string' && evt.text ? evt.text : accumulated
+          finalModel = evt.model || ''
+        } else if (evt.type === 'error') {
+          var err = new Error(evt.error || '模型请求失败，请重试。')
+          if (evt.code) err.code = evt.code
+          throw err
+        }
+      }
+
+      function pump() {
+        return reader.read().then(function (chunk) {
+          if (chunk.done) {
+            buffer += decoder.decode()
+            if (buffer) {
+              buffer.split('\n').forEach(handleLine)
+              buffer = ''
+            }
+            var replyText = (finalReply || accumulated).trim()
+            if (!finished && !replyText) {
+              throw new Error('回复流提前中断，请重试。')
+            }
+            return { reply: replyText, model: finalModel }
+          }
+          buffer += decoder.decode(chunk.value, { stream: true })
+          var parts = buffer.split('\n')
+          buffer = parts.pop() || ''
+          parts.forEach(handleLine)
+          return pump()
+        })
+      }
+
+      return pump()
+    }
+
+    return res.json().then(function (data) {
+      if (!data || data.ok === false || typeof data.reply !== 'string') {
+        var err = new Error((data && data.error) || '模型回复格式异常，请重试。')
+        if (data && data.code) err.code = data.code
+        throw err
+      }
+      if (typeof onDelta === 'function') onDelta(data.reply, data.reply)
+      return { reply: data.reply, model: data.model || '' }
+    })
+  })
 }
 
 function makeMasteryMeter(h, tier, customLabel) {
@@ -651,7 +814,7 @@ function makeVisualGuideComponent(React) {
                 h('span', { className: 'ilp-wf-skel w62' }),
               ),
               h('div', { className: 'ilp-wf-btn-row' },
-                h('span', { className: 'ilp-wf-mini-btn' }, '边聊边测'),
+                h('span', { className: 'ilp-wf-mini-btn' }, '右侧深聊'),
                 h('span', { className: 'ilp-wf-mini-btn' }, '存进手账'),
                 h('span', { className: 'ilp-wf-mini-btn' }, '已掌握'),
               ),
@@ -692,7 +855,7 @@ function makeVisualGuideComponent(React) {
               h('div', { className: 'ilp-branch-outs' },
                 h('div', { className: 'ilp-branch-pill' },
                   h('b', null, '有空顺手点'),
-                  h('span', null, '右侧栏 1 分钟测透'),
+                  h('span', null, '右侧栏免建会话深聊'),
                 ),
                 h('div', { className: 'ilp-branch-pill is-idle' },
                   h('b', null, '正忙先不管'),
@@ -760,7 +923,7 @@ function makeVisualGuideComponent(React) {
             h('span', { className: 'ilp-onb-num' }, '03 · 测过才算数'),
             h('h3', { className: 'ilp-onb-step-h' }, '10 秒快测或 1 对 1 闯关'),
           ),
-          h('p', { className: 'ilp-onb-step-p' }, '行内答对盲选题原地升 2/4；彻底吃透要靠新会话换项目追问升 4/4'),
+          h('p', { className: 'ilp-onb-step-p' }, '手账行内答对盲选题升 2/4；右侧深聊记证据升 3/4；新会话迁移追问升 4/4。'),
         ),
       ),
 
@@ -1628,7 +1791,7 @@ function chevronDownSvg(h) {
   )
 }
 
-// 3a. Markdown Fence: `shield` (Option A Muted-Gray Collapsible Postscript Strip)
+// 3a. Markdown Fence: `shield` (Option A Muted-Gray Collapsible 3s Direct-Read Strip)
 function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
   return function ShieldFence(props) {
     var h = React.createElement
@@ -1652,11 +1815,7 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
     var feedback = feedbackTuple[0]
     var setFeedback = feedbackTuple[1]
 
-    var [stripAns, setStripAns] = React.useState(null)
-    var [stripPeeked, setStripPeeked] = React.useState(false)
-    var [stripSaveError, setStripSaveError] = React.useState('')
     var detailsRef = React.useRef(null)
-    var stripRequestRef = React.useRef(null)
 
     var isStreaming = Boolean(props && props.streaming)
     var parsed = isStreaming ? null : parseShieldFence(props && props.code)
@@ -1671,13 +1830,6 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
       }),
     )
     var isCaptured = Boolean(savedLocal || explicitInSnap)
-
-    React.useEffect(function () {
-      stripRequestRef.current = null
-      setStripAns(null)
-      setStripPeeked(false)
-      setStripSaveError('')
-    }, [cardKey])
 
     React.useEffect(function () {
       ensureStyleInjected()
@@ -1787,31 +1939,6 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
       bridge.runAction('dismiss_card', { cardKey: cardKey, title: parsed.title, restore: false }).catch(function () {})
     }
 
-    function recordStripAnswer(ans) {
-      if (stripRequestRef.current) return
-      setStripSaveError('')
-      var request = bridge.runAction('record_micro_drill', {
-        card: parsed,
-        correct: ans.ok,
-        toTier: 2,
-        selectedKey: ans.key,
-        evidenceNote: '在聊天卡片快测选择 ' + ans.key + (ans.ok ? '，答对。' : '，初选有误。') + ans.fb,
-      })
-      stripRequestRef.current = request
-      request.then(function () {
-        if (stripRequestRef.current === request) {
-          setFeedback('快测已记入手账')
-          stripRequestRef.current = null
-        }
-      }).catch(function (err) {
-        if (stripRequestRef.current === request) {
-          setStripSaveError('快测记录失败：' + err.message)
-          stripRequestRef.current = null
-        }
-      })
-    }
-
-    var stripRevealed = !!stripAns || stripPeeked
     return h('div', { className: 'ilp-fence is-shield' },
       psHeader,
       h('details', {
@@ -1827,35 +1954,12 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
             h('span', { className: 'ilp-strip-topic' }, parsed.title),
           ),
           h('span', { className: 'ilp-strip-hint' },
-            h('span', { className: 'ilp-hint-closed' }, '点开自测'),
+            h('span', { className: 'ilp-hint-closed' }, '点开看底牌'),
             h('span', { className: 'ilp-hint-open' }, '收起'),
           ),
         ),
         h('div', { className: 'ilp-strip-body' },
-          h('div', { className: 'ilp-quiz-head' },
-            h('div', { className: 'ilp-quiz-q' }, parsed.quiz.question),
-            !stripRevealed ? h('button', {
-              type: 'button',
-              className: 'ilp-quiet-btn is-ghost',
-              'data-testid': 'ilp-shield-peek-btn',
-              onClick: function () { setStripPeeked(true) },
-            }, '直接看结论') : null,
-          ),
-          renderBlindOptions(h, parsed.quiz, 'ilp-shield-opt-', stripAns && stripAns.key, stripRevealed, function (opt) {
-            var ans = { key: opt.key, ok: !!opt.correct, fb: opt.feedback || parsed.why }
-            setStripAns(ans)
-            recordStripAnswer(ans)
-          }),
-          stripAns ? h('div', { className: 'ilp-quiz-fb', 'aria-live': 'polite' },
-            h('span', null, stripAns.ok ? '答对了。' : '答错了。', stripAns.fb),
-            stripSaveError ? h('button', {
-              type: 'button',
-              className: 'ilp-quiet-btn',
-              onClick: function () { recordStripAnswer(stripAns) },
-            }, '重试记录') : null,
-            stripSaveError ? h('span', null, stripSaveError) : null,
-          ) : null,
-          stripRevealed ? h('div', { className: 'ilp-facts-compact' },
+          h('div', { className: 'ilp-facts-compact' },
             h('div', null,
               h('span', { className: 'ilp-fact-k' }, '为什么这么做：'),
               parsed.why,
@@ -1864,21 +1968,25 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
               h('span', { className: 'ilp-fact-k' }, '避开的坑：'),
               parsed.rejected,
             ),
-          ) : null,
+            parsed.probe ? h('div', { className: 'ilp-hook-line' },
+              h('span', { className: 'ilp-fact-k' }, '顺手想一层：'),
+              parsed.probe,
+            ) : null,
+          ),
           h('div', { className: 'ilp-acts-quiet' },
             h('button', {
               type: 'button',
               className: 'ilp-quiet-btn is-soft-accent',
               'data-testid': 'ilp-shield-coach-btn',
               onClick: handleOpenCoach,
-            }, '在右侧边聊边学'),
+            }, '在右侧深聊'),
             h('button', {
               type: 'button',
               className: 'ilp-quiet-btn',
               'data-testid': 'ilp-shield-capture-btn',
               'aria-pressed': isCaptured ? 'true' : 'false',
               onClick: handleSaveDirect,
-            }, isCaptured ? '已存进技能库' : '存进技能库'),
+            }, isCaptured ? '已存进手账' : '存进手账'),
             h('button', {
               type: 'button',
               className: 'ilp-quiet-btn is-ghost',
@@ -2113,7 +2221,7 @@ function makeLearnPassFenceComponent(React, ctx, bridge) {
   }
 }
 
-// 4. Right Sidebar 90s Micro-Drill Tab (`sidebar.right.pane.tab`, key: COACH_TAB_ID)
+// 4. Right Sidebar Multi-Turn Deep-Dive Tab (`sidebar.right.pane.tab`, key: COACH_TAB_ID)
 function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
   return function CoachDrawerBody(props) {
     var h = React.createElement
@@ -2133,58 +2241,65 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
     var card = payload && payload.card
 
     if (!card) {
-      return h('div', { className: 'ilp-drawer', 'data-testid': 'ilp-coach-drawer-empty' },
+      return h('div', { className: 'ilp-drawer is-empty', 'data-testid': 'ilp-coach-drawer-empty' },
         h('div', { className: 'ilp-drawer-box' },
           h('div', { className: 'ilp-card-title' }, '顺带学习栏'),
-          h('p', { className: 'ilp-summary' }, '点开对话末尾的顺带学习卡，再点「在右侧边聊边学」，就能在右侧对话边看，不打乱左边正在输入的草稿。'),
+          h('p', { className: 'ilp-summary' }, '点开对话末尾的顺带学习卡，再点「在右侧深聊」，就能免建新会话在右侧多轮追问，不打乱左边正在输入的草稿。'),
         ),
       )
     }
 
-    return h(Drill, { key: payload.entryId, card: card, tabInfo: tabInfo })
+    return h(SideCoachChat, { key: payload.entryId, entryId: payload.entryId, card: card, tabInfo: tabInfo })
   }
 
-  function Drill(props) {
+  function SideCoachChat(props) {
     var h = React.createElement
+    var entryId = props.entryId
     var card = props.card
     var tabInfo = props.tabInfo
-    var [selectedKey, setSelectedKey] = React.useState(null)
-    var [drillResult, setDrillResult] = React.useState(null)
-    var [drawerPeeked, setDrawerPeeked] = React.useState(false)
+    var initial = coachStore.getChatState(entryId)
+
+    var [messages, setMessages] = React.useState(function () { return (initial && initial.messages) || [] })
+    var [draft, setDraft] = React.useState('')
+    var [streaming, setStreaming] = React.useState(false)
+    var [streamingText, setStreamingText] = React.useState('')
+    var [chatError, setChatError] = React.useState('')
+    var [lastFailedMsgs, setLastFailedMsgs] = React.useState(null)
+    var [graduated, setGraduated] = React.useState(function () { return Boolean(initial && initial.graduated) })
+    var [receipt, setReceipt] = React.useState(function () { return (initial && initial.receipt) || null })
+    var [graduating, setGraduating] = React.useState(false)
     var [opening, setOpening] = React.useState(false)
     var [openError, setOpenError] = React.useState('')
-    var drillRequestRef = React.useRef(null)
-    React.useEffect(function () {
-      return function () { drillRequestRef.current = null }
-    }, [])
-    var quiz = card.quiz || sanitizeQuizBlock(null, card.title, card.why, card.rejected, card.probe)
-    var chosenOpt = quiz.options.find(function (o) { return o.key === selectedKey }) || null
-    var revealed = !!chosenOpt || drawerPeeked
 
-    function handleAnswer(opt) {
-      if (drillRequestRef.current) return
-      setSelectedKey(opt.key)
-      setDrillResult(null)
-      var request = bridge.runAction('record_micro_drill', {
-        itemId: card.id || undefined,
-        card: card,
-        correct: !!opt.correct,
-        selectedKey: opt.key,
-        evidenceNote: opt.correct
-          ? ('在右侧学习栏盲测选出正确项 ' + opt.key + '。')
-          : ('在右侧学习栏初选 ' + opt.key + ' 有误，已展示正确选项与取舍依据。'),
+    var abortRef = React.useRef(null)
+    var streamScrollRef = React.useRef(null)
+    var mountedRef = React.useRef(true)
+
+    React.useEffect(function () {
+      mountedRef.current = true
+      return function () {
+        mountedRef.current = false
+        if (abortRef.current) {
+          try { abortRef.current.abort() } catch (_e) {}
+          abortRef.current = null
+        }
+      }
+    }, [])
+
+    React.useEffect(function () {
+      coachStore.setChatState(entryId, {
+        messages: messages,
+        graduated: graduated,
+        receipt: receipt,
       })
-      drillRequestRef.current = request
-      request.then(function (res) {
-        if (drillRequestRef.current !== request) return
-        setDrillResult({ toTier: (res && res.toTier) || (opt.correct ? 3 : 2) })
-        drillRequestRef.current = null
-      }).catch(function (err) {
-        if (drillRequestRef.current !== request) return
-        setDrillResult({ error: err.message })
-        drillRequestRef.current = null
-      })
-    }
+    }, [entryId, messages, graduated, receipt])
+
+    React.useEffect(function () {
+      var el = streamScrollRef && streamScrollRef.current
+      if (el) {
+        try { el.scrollTop = el.scrollHeight } catch (_e) {}
+      }
+    }, [messages.length, streamingText, graduated])
 
     function handleCloseDrawer() {
       if (tabInfo && tabInfo.tab && tabInfo.tab.actions && typeof tabInfo.tab.actions.close === 'function') {
@@ -2192,75 +2307,304 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
       }
     }
 
+    function handleOpenWorkbench() {
+      var layout = getHostService(ctx, 'layout')
+      if (layout && typeof layout.selectPanel === 'function') {
+        layout.selectPanel(PANEL_KEY)
+      }
+    }
+
+    function handleOpenNewSession() {
+      if (opening) return
+      setOpening(true)
+      setOpenError('')
+      openDeepLearnSession(ctx, card).catch(function (err) {
+        if (mountedRef.current) setOpenError((err && err.message) || '暂时无法打开学习会话。')
+      }).finally(function () {
+        if (mountedRef.current) setOpening(false)
+      })
+    }
+
+    function runTurn(nextMessages) {
+      if (abortRef.current) {
+        try { abortRef.current.abort() } catch (_e) {}
+        abortRef.current = null
+      }
+      var controller = typeof AbortController === 'function' ? new AbortController() : null
+      abortRef.current = controller
+      setStreaming(true)
+      setStreamingText('')
+      setChatError('')
+      setLastFailedMsgs(null)
+      setGraduated(false)
+      setReceipt(null)
+
+      streamCoachChat({
+        card: card,
+        messages: nextMessages,
+        signal: controller ? controller.signal : undefined,
+        onDelta: function (_delta, full) {
+          if (mountedRef.current && abortRef.current === controller) {
+            setStreamingText(full)
+          }
+        },
+      }).then(function (res) {
+        if (!mountedRef.current || abortRef.current !== controller) return
+        var replyText = (res && res.reply) || ''
+        var updated = nextMessages.concat([{ role: 'assistant', text: replyText }])
+        setMessages(updated)
+        coachStore.setChatState(entryId, { messages: updated, graduated: false, receipt: null })
+        setStreamingText('')
+        setStreaming(false)
+        abortRef.current = null
+      }).catch(function (err) {
+        if (!mountedRef.current || abortRef.current !== controller) return
+        var isAbort = err && (err.name === 'AbortError' || err.code === 'model_aborted')
+        if (!isAbort) {
+          setChatError((err && err.message) || '模型请求失败，请重试。')
+          setLastFailedMsgs(nextMessages)
+        }
+        setStreamingText('')
+        setStreaming(false)
+        abortRef.current = null
+      })
+    }
+
+    function handleSend(overrideText) {
+      if (streaming) return
+      var text = String(overrideText !== undefined ? overrideText : draft).trim()
+      if (!text) return
+      if (overrideText === undefined) setDraft('')
+      var nextMessages = messages.concat([{ role: 'user', text: text }])
+      setMessages(nextMessages)
+      coachStore.setChatState(entryId, { messages: nextMessages, graduated: false, receipt: null })
+      runTurn(nextMessages)
+    }
+
+    function handleStop() {
+      if (abortRef.current) {
+        try { abortRef.current.abort() } catch (_e) {}
+        abortRef.current = null
+      }
+      setStreaming(false)
+      setStreamingText('')
+    }
+
+    function handleGraduate() {
+      if (graduating || streaming || messages.length === 0) return
+      setGraduating(true)
+      setChatError('')
+      bridge.runAction('record_side_chat_graduation', {
+        itemId: card.id || undefined,
+        card: card,
+        messages: messages,
+      }).then(function (res) {
+        if (!mountedRef.current) return
+        var nextReceipt = {
+          fromTier: (res && res.fromTier) || 1,
+          toTier: (res && res.toTier) || 3,
+          evidenceSummary: (res && res.evidenceSummary) || '已在右侧深聊厘清核心取舍与避坑边界。',
+        }
+        setGraduated(true)
+        setReceipt(nextReceipt)
+        coachStore.setChatState(entryId, { messages: messages, graduated: true, receipt: nextReceipt })
+      }).catch(function (err) {
+        if (mountedRef.current) setChatError('入账失败：' + ((err && err.message) || '请重试。'))
+      }).finally(function () {
+        if (mountedRef.current) setGraduating(false)
+      })
+    }
+
+    function handleUndoGraduation() {
+      bridge.runAction('undo_last', {}).then(function () {
+        if (!mountedRef.current) return
+        setGraduated(false)
+        setReceipt(null)
+        coachStore.setChatState(entryId, { messages: messages, graduated: false, receipt: null })
+      }).catch(function (err) {
+        if (mountedRef.current) setChatError('撤回失败：' + ((err && err.message) || '请重试。'))
+      })
+    }
+
+    var starterChips = buildSideStarterChips(card)
+    var followUpChips = ['换个场景考我一题', '举个容易踩坑的反例']
+    var hasCompletedTurn = messages.length >= 2 && messages[messages.length - 1].role === 'assistant'
+
     return h('aside', { className: 'ilp-drawer', 'data-testid': 'ilp-coach-drawer' },
-      h('div', { className: 'ilp-drawer-box' },
-        h('div', { className: 'ilp-card-head', style: { justifyContent: 'flex-end' } },
-          h('button', {
-            type: 'button',
-            className: 'ilp-btn ghost xs',
-            onClick: handleCloseDrawer,
-          }, '收起'),
-        ),
-        h('h3', { className: 'ilp-card-title' }, card.title),
-        h('div', { className: 'ilp-drawer-q ilp-quiz-head' },
-          h('div', { className: 'ilp-quiz-q' }, quiz.question),
-          !revealed ? h('button', {
-            type: 'button',
-            className: 'ilp-btn ghost xs',
-            'data-testid': 'ilp-drawer-peek-btn',
-            onClick: function () { setDrawerPeeked(true) },
-          }, '直接看结论') : null,
-        ),
-        renderBlindOptions(h, quiz, 'ilp-drawer-opt-', selectedKey, revealed, handleAnswer),
-        revealed ? h('div', { className: 'ilp-drawer-fb', 'data-testid': 'ilp-drawer-feedback', 'aria-live': 'polite' },
-          chosenOpt ? h('div', { className: 'ilp-card-acts' },
-            h('span', { className: 'ilp-tag ' + (chosenOpt.correct ? 'ok' : 'wait') },
-              chosenOpt.correct ? '答对了' : '再看一眼关键点',
+      h('div', { className: 'ilp-side-anchor-wrap' },
+        h('div', { className: 'ilp-side-anchor' },
+          h('div', { className: 'ilp-side-anchor-top' },
+            h('span', { className: 'ilp-side-badge' }, '免建会话 · 卡片深聊'),
+            h('div', { className: 'ilp-side-top-right' },
+              h('span', { className: 'ilp-side-zero-note' }, '左稿零打扰'),
+              h('button', {
+                type: 'button',
+                className: 'ilp-btn ghost xs',
+                'data-testid': 'ilp-drawer-close-btn',
+                onClick: handleCloseDrawer,
+              }, '收起'),
             ),
-            drillResult && drillResult.toTier ? makeMasteryMeter(h, drillResult.toTier) : null,
-          ) : null,
-          chosenOpt && chosenOpt.feedback ? h('p', null, chosenOpt.feedback) : null,
-          drillResult && drillResult.error ? h('div', null,
-            h('p', null, '快测记录失败：' + drillResult.error),
-            h('button', {
+          ),
+          h('h3', { className: 'ilp-card-title ilp-side-title' }, card.title),
+          h('details', { className: 'ilp-side-anchor-details', 'data-testid': 'ilp-drawer-anchor-details' },
+            h('summary', { 'data-testid': 'ilp-drawer-anchor-toggle' },
+              h('span', null, '查看底牌要点'),
+              chevronDownSvg(h),
+            ),
+            h('div', { className: 'ilp-side-anchor-body' },
+              h('div', null,
+                h('span', { className: 'ilp-compare-k' }, '为什么这么做：'),
+                card.why,
+              ),
+              h('div', null,
+                h('span', { className: 'ilp-compare-k' }, '避开的坑：'),
+                card.rejected,
+              ),
+            ),
+          ),
+        ),
+      ),
+
+      h('div', { className: 'ilp-side-stream', ref: streamScrollRef, 'data-testid': 'ilp-side-stream' },
+        messages.length === 0 ? h(React.Fragment, null,
+          h('div', { className: 'ilp-side-msg is-coach' },
+            h('p', null, '左边任务继续推进，这里只围绕这张卡多轮追问。可以直接打字，或点下面一句开始。'),
+          ),
+          h('div', { className: 'ilp-side-chips-wrap' },
+            h('div', { className: 'ilp-side-chips-label' }, '点一句顺手深聊：'),
+            h('div', { className: 'ilp-side-chips' },
+              starterChips.map(function (chipText, idx) {
+                return h('button', {
+                  key: 's-' + idx,
+                  type: 'button',
+                  className: 'ilp-side-chip',
+                  'data-testid': 'ilp-side-chip-' + idx,
+                  disabled: streaming,
+                  onClick: function () { handleSend(chipText) },
+                }, chipText)
+              }),
+            ),
+          ),
+        ) : null,
+
+        messages.map(function (msg, idx) {
+          var isUser = msg.role === 'user'
+          return h('div', {
+            key: 'm-' + idx,
+            className: 'ilp-side-msg ' + (isUser ? 'is-user' : 'is-coach'),
+            'data-testid': 'ilp-side-msg-' + msg.role,
+          }, isUser ? msg.text : renderSideRichText(h, msg.text))
+        }),
+
+        streaming ? h('div', { className: 'ilp-side-msg is-coach is-streaming', 'data-testid': 'ilp-side-streaming' },
+          streamingText ? renderSideRichText(h, streamingText) : h('p', { className: 'ilp-side-thinking' }, '正在思考…'),
+        ) : null,
+
+        (!streaming && hasCompletedTurn && !graduated) ? h('div', { className: 'ilp-side-chips' },
+          followUpChips.map(function (chipText, idx) {
+            return h('button', {
+              key: 'f-' + idx,
+              type: 'button',
+              className: 'ilp-side-chip',
+              'data-testid': 'ilp-side-followup-' + idx,
+              onClick: function () { handleSend(chipText) },
+            }, chipText)
+          }),
+        ) : null,
+
+        chatError ? h('div', { className: 'ilp-side-error', 'data-testid': 'ilp-side-error', role: 'alert' },
+          h('p', null, chatError),
+          h('div', { className: 'ilp-card-acts' },
+            lastFailedMsgs ? h('button', {
               type: 'button',
               className: 'ilp-btn line xs',
-              onClick: function () { handleAnswer(chosenOpt) },
-            }, '重试记录'),
-          ) : null,
-          h('div', null,
-            h('span', { className: 'ilp-compare-k' }, '核心取舍：'),
-            card.why,
+              'data-testid': 'ilp-side-retry-btn',
+              onClick: function () { runTurn(lastFailedMsgs) },
+            }, '重试') : null,
+            h('button', {
+              type: 'button',
+              className: 'ilp-btn ghost xs',
+              onClick: handleOpenNewSession,
+            }, '转去新会话实操'),
           ),
-          h('div', null,
-            h('span', { className: 'ilp-compare-k' }, '避开的坑：'),
-            card.rejected,
+        ) : null,
+
+        (graduated && receipt) ? h('div', { className: 'ilp-side-receipt', 'data-testid': 'ilp-side-receipt', 'aria-live': 'polite' },
+          h('div', { className: 'ilp-side-receipt-head' },
+            h('span', { className: 'ilp-tag ok' }, '已沉淀过关证据'),
+            makeMasteryMeter(h, receipt.toTier, receipt.fromTier + '/4 -> ' + receipt.toTier + '/4 能复述'),
           ),
+          h('p', { className: 'ilp-side-receipt-text' }, receipt.evidenceSummary),
           h('div', { className: 'ilp-card-acts' },
             h('button', {
               type: 'button',
               className: 'ilp-btn line xs',
-              disabled: opening,
-              onClick: function () {
-                if (opening) return
-                setOpening(true)
-                setOpenError('')
-                openDeepLearnSession(ctx, card).catch(function (err) {
-                  setOpenError(err.message || '暂时无法打开学习会话。')
-                }).finally(function () { setOpening(false) })
-              },
-            }, opening ? '正在打开…' : '转去新会话深学'),
-            openError ? h('span', { role: 'alert' }, openError) : null,
+              'data-testid': 'ilp-side-open-wb-btn',
+              onClick: handleOpenWorkbench,
+            }, '去手账查看'),
             h('button', {
               type: 'button',
               className: 'ilp-btn ghost xs',
-              onClick: function () {
-                var layout = getHostService(ctx, 'layout')
-                if (layout && typeof layout.selectPanel === 'function') layout.selectPanel(PANEL_KEY)
-              },
-            }, '回顺带私教手账'),
+              'data-testid': 'ilp-side-undo-btn',
+              onClick: handleUndoGraduation,
+            }, '撤回入账'),
           ),
         ) : null,
+      ),
+
+      h('div', { className: 'ilp-side-composer' },
+        h('div', { className: 'ilp-side-grad-bar' },
+          (hasCompletedTurn && !streaming && !graduated) ? h('button', {
+            type: 'button',
+            className: 'ilp-side-grad-btn',
+            'data-testid': 'ilp-side-graduate-btn',
+            disabled: graduating,
+            onClick: handleGraduate,
+          }, graduating ? '正在入账…' : '聊透了，记入手账') : h('span', { className: 'ilp-side-spacer' }),
+          h('button', {
+            type: 'button',
+            className: 'ilp-btn ghost xs',
+            'data-testid': 'ilp-side-deep-session-btn',
+            disabled: opening,
+            onClick: handleOpenNewSession,
+          }, opening ? '正在打开…' : '转去新会话实操'),
+        ),
+        openError ? h('div', { className: 'ilp-side-open-err', role: 'alert' }, openError) : null,
+        h('div', { className: 'ilp-side-input-box' },
+          h('textarea', {
+            className: 'ilp-side-textarea',
+            'data-testid': 'ilp-side-input',
+            rows: 1,
+            value: draft,
+            placeholder: '针对这张卡继续追问…（Enter 发送）',
+            onChange: function (e) { setDraft(e.target.value) },
+            onKeyDown: function (e) {
+              var composing = e.nativeEvent && e.nativeEvent.isComposing
+              if (e.key === 'Enter' && !e.shiftKey && !composing) {
+                e.preventDefault()
+                handleSend()
+              }
+            },
+          }),
+          h('button', {
+            type: 'button',
+            className: 'ilp-side-send-btn' + (streaming ? ' is-stop' : ''),
+            'data-testid': 'ilp-side-send-btn',
+            'aria-label': streaming ? '停止回复' : '发送追问',
+            disabled: !streaming && !draft.trim(),
+            onClick: streaming ? handleStop : function () { handleSend() },
+          },
+            streaming
+              ? h('svg', { width: 11, height: 11, viewBox: '0 0 12 12', fill: 'currentColor', 'aria-hidden': 'true' },
+                  h('rect', { x: 2, y: 2, width: 8, height: 8, rx: 1.5 }),
+                )
+              : h('svg', { width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '2.2', strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+                  h('path', { d: 'M12 19V5' }),
+                  h('path', { d: 'M5 12l7-7 7 7' }),
+                ),
+          ),
+        ),
+        h('div', { className: 'ilp-side-hint' }, '直连宿主默认模型 · 仅围绕本卡追问 · 关闭不留左侧会话'),
       ),
     )
   }
@@ -2338,7 +2682,7 @@ exports.apply = function apply(ctx) {
           id: 'incidental-learn-coach-guide',
           order: 95,
           title: function () { return '顺带学习栏' },
-          description: function () { return '在右侧对话边看，不打乱左边正在输入的草稿。' },
+          description: function () { return '免建新会话在右侧多轮追问，不打乱左边正在输入的草稿。' },
         }],
       })
     }

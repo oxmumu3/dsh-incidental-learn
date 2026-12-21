@@ -9,6 +9,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createLedgerStore } from '../lib/ledger.js'
+import { COACH_CHAT_PATH, handleCoachChatRequest, validateCoachChatPayload } from '../lib/coach-chat.js'
 import { LEARN_PROMPT_MAX_BYTES, LEARN_SYSTEM_PROMPT, registerLearnPrompt } from '../lib/prompt.js'
 import { handleActionRequest, handleViewRequest } from '../lib/routes.js'
 import { createLearnTools } from '../lib/tools.js'
@@ -580,7 +581,7 @@ test('starter samples provide three choices and vary the correct key', () => {
   }
 })
 
-async function loadCompiledClient(snapshot = { tracks: [], triage: [], items: [] }, workspaces = [], host = {}) {
+async function loadCompiledClient(snapshot = { tracks: [], triage: [], items: [] }, workspaces = [], host = {}, customFetch = null) {
   const vm = await import('node:vm')
   const code = fs.readFileSync(path.join(ROOT, 'client.js'), 'utf8')
   let loaded = null
@@ -613,9 +614,18 @@ async function loadCompiledClient(snapshot = { tracks: [], triage: [], items: []
   vm.runInNewContext(code, {
     window: { __ModuleLoader__: { load: entry => { loaded = entry } } },
     document: { createElement: () => ({ dataset: {}, textContent: '', remove() {} }), head: { appendChild() {} }, getElementById: () => null },
-    AbortController, AbortSignal, setTimeout, clearTimeout, URL, console,
+    AbortController, AbortSignal, TextDecoder, setTimeout, clearTimeout, URL, console,
     fetch: async (url, options) => {
-      if (options?.body) requests.push(JSON.parse(options.body))
+      const parsedBody = options?.body ? JSON.parse(options.body) : null
+      if (parsedBody) requests.push(parsedBody)
+      if (customFetch) return customFetch(url, options, parsedBody)
+      if (String(url).includes('/coach_chat')) {
+        return {
+          ok: true,
+          headers: { get: () => 'application/json' },
+          json: async () => ({ ok: true, reply: '因为 Flex 默认 `min-height: auto`，必须补 `min-height: 0`。', model: 'mock-model' }),
+        }
+      }
       return { ok: true, json: async () => ({ ok: true, workspace: { workspaceId: 'ws-fallback' } }) }
     },
   })
@@ -756,12 +766,50 @@ test('populated ledger pins the priority row and keeps quick drill blind until a
   assert.equal(requests.length, 1, 'Peeking writes no mastery evidence')
 })
 
-test('collapsed shield auto-captures and records an answer, while drawer peek only reveals facts', async () => {
+test('shield card shows 3s direct-read facts without quiz, and right drawer opens multi-turn side-chat with graduation & undo', async () => {
   const card = STARTER_SAMPLE_PACK.triage[0]
-  const { mount, requests } = await loadCompiledClient()
+  const encoder = new TextEncoder()
+  const { mount, requests } = await loadCompiledClient(undefined, [], {}, async (url, _options, body) => {
+    if (String(url).includes(COACH_CHAT_PATH)) {
+      const chunks = [
+        encoder.encode('data: ' + JSON.stringify({ type: 'delta', text: '核心是 ' }) + '\n\n'),
+        encoder.encode('data: ' + JSON.stringify({ type: 'delta', text: '`min-height: 0` 允许收缩，**不脱流**。' }) + '\n\n'),
+        encoder.encode('data: ' + JSON.stringify({ type: 'done', text: '核心是 `min-height: 0` 允许收缩，**不脱流**。', model: 'mock-sse' }) + '\n\n'),
+      ]
+      let i = 0
+      return {
+        ok: true,
+        headers: { get: k => (String(k).toLowerCase() === 'content-type' ? 'text/event-stream; charset=utf-8' : '') },
+        body: {
+          getReader: () => ({
+            read: async () => (i < chunks.length ? { done: false, value: chunks[i++] } : { done: true, value: undefined }),
+          }),
+        },
+      }
+    }
+    if (body?.action === 'record_side_chat_graduation') {
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          fromTier: 1,
+          toTier: 3,
+          evidenceSummary: '在右侧深聊厘清了不覆盖草稿的原因。',
+          snapshot: { version: 2, tracks: [], triage: [], items: [] },
+        }),
+      }
+    }
+    if (body?.action === 'undo_last') {
+      return { ok: true, json: async () => ({ ok: true, undone: true, snapshot: { version: 3, tracks: [], triage: [], items: [] } }) }
+    }
+    return { ok: true, json: async () => ({ ok: true, workspace: { workspaceId: 'ws-fallback' } }) }
+  })
+
   const shield = mount('conversation.chat.markdown.fence', 'shield', { sessionId: 'test', code: JSON.stringify(card) })
   assert.equal(shield.byId('ilp-shield-card').props.open, undefined)
-  assert.equal(shield.byClass('ilp-facts-compact').length, 0)
+  assert.equal(shield.byClass('ilp-facts-compact').length, 1, 'expanded body shows 3s direct-read facts immediately')
+  assert.equal(shield.byId('ilp-shield-opt-A'), undefined, 'in-chat shield must not force an A/B/C quiz')
+  assert.equal(shield.byId('ilp-shield-opt-B'), undefined)
   shield.runMountEffects()
   assert.equal(requests[0].action, 'capture_candidate')
   assert.equal(requests[0].auto, true)
@@ -769,19 +817,33 @@ test('collapsed shield auto-captures and records an answer, while drawer peek on
 
   const drawer = mount('sidebar.right.pane.tab', '@oxmumu3/dsh-incidental-learn/coach', { sessionId: 'test' })
   assert.ok(drawer.byId('ilp-coach-drawer'))
-  assert.equal(drawer.byClass('ilp-drawer-fb').length, 0)
-  drawer.byId('ilp-drawer-peek-btn').props.onClick()
-  drawer.render()
+  assert.ok(drawer.byId('ilp-side-input'))
+  assert.ok(drawer.byId('ilp-drawer-anchor-details'))
   assert.equal(drawer.byClass('ilp-compare-k').length, 2)
-  assert.equal(requests.length, 1, 'Drawer peek writes no mastery evidence')
+  assert.equal(requests.length, 1, 'Opening drawer writes no mastery evidence')
 
-  shield.byId('ilp-shield-opt-B').props.onClick()
-  shield.render()
-  assert.equal(shield.byClass('ilp-facts-compact').length, 1)
-  assert.equal(requests[1].action, 'record_micro_drill')
-  assert.equal(requests[1].toTier, 2)
-  assert.equal(requests[1].correct, true)
-  assert.equal(requests[1].selectedKey, 'B')
+  drawer.byId('ilp-side-chip-0').props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const afterChat = drawer.render()
+  assert.equal(drawer.byClass('is-user').length, 1)
+  assert.equal(drawer.byClass('is-coach').length, 1)
+  assert.equal(findAll(afterChat, n => n.type === 'code').length, 1, 'inline backticks render safely as <code>')
+  assert.equal(findAll(afterChat, n => n.type === 'strong').length, 1, 'bold markers render safely as <strong>')
+  assert.ok(drawer.byId('ilp-side-graduate-btn'))
+
+  drawer.byId('ilp-side-graduate-btn').props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  drawer.render()
+  const gradReq = requests.find(r => r.action === 'record_side_chat_graduation')
+  assert.ok(gradReq, 'graduate button must call record_side_chat_graduation')
+  assert.equal(gradReq.messages.length, 2)
+  assert.ok(drawer.byId('ilp-side-receipt'))
+
+  drawer.byId('ilp-side-undo-btn').props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  drawer.render()
+  assert.ok(requests.some(r => r.action === 'undo_last'))
+  assert.equal(drawer.byId('ilp-side-receipt'), undefined)
 })
 
 test('brand icon manifest and client bundle use chat-sprout glyph without legacy shield', () => {
@@ -797,58 +859,230 @@ test('brand icon manifest and client bundle use chat-sprout glyph without legacy
   assert.equal(clientJs.includes('M12 3L4.5'), false)
 })
 
-test('drawer stays on the requested session and card even when the latest card changes',async()=>{
-  const shown=[]
-  const {mount,requests}=await loadCompiledClient(undefined,[],{sidebarRight:{openTab(_,info){shown.push(info.params)}}})
-  function show(sessionId,title) {
-    const card={...STARTER_SAMPLE_PACK.triage[0],title,id:'test-'+title}
-    const shield=mount('conversation.chat.markdown.fence','shield',{sessionId,code:JSON.stringify(card)})
+test('drawer stays on the requested session and card even when the latest card changes', async () => {
+  const shown = []
+  const { mount, requests } = await loadCompiledClient(undefined, [], { sidebarRight: { openTab(_, info) { shown.push(info.params) } } })
+  function show(sessionId, title) {
+    const card = { ...STARTER_SAMPLE_PACK.triage[0], title, id: 'test-' + title }
+    const shield = mount('conversation.chat.markdown.fence', 'shield', { sessionId, code: JSON.stringify(card) })
     shield.byId('ilp-shield-coach-btn').props.onClick()
   }
-  function drawer(sessionId,params) {
-    return mount('sidebar.right.pane.tab','@oxmumu3/dsh-incidental-learn/coach',{sessionId,useTabInfo:()=>({tab:{navigation:{params}}})})
+  function drawer(sessionId, params) {
+    return mount('sidebar.right.pane.tab', '@oxmumu3/dsh-incidental-learn/coach', { sessionId, useTabInfo: () => ({ tab: { navigation: { params } } }) })
   }
-  show('A','第一张')
-  assert.ok(drawer('B',{}).byId('ilp-coach-drawer-empty'))
-  assert.ok(drawer('B',shown[0]).byId('ilp-coach-drawer-empty'))
-  show('A','第二张')
-  show('B','第三张')
-  const first=drawer('A',shown[0])
-  assert.equal(first.byClass('ilp-card-title')[0].children[0],'第一张')
-  assert.equal(drawer('A',shown[1]).byClass('ilp-card-title')[0].children[0],'第二张')
-  first.byId('ilp-drawer-opt-B').props.onClick()
-  assert.equal(requests.at(-1).card.title,'第一张')
+  show('A', '第一张')
+  assert.ok(drawer('B', {}).byId('ilp-coach-drawer-empty'))
+  assert.ok(drawer('B', shown[0]).byId('ilp-coach-drawer-empty'))
+  show('A', '第二张')
+  show('B', '第三张')
+  const first = drawer('A', shown[0])
+  assert.equal(first.byClass('ilp-side-title')[0].children[0], '第一张')
+  assert.equal(drawer('A', shown[1]).byClass('ilp-side-title')[0].children[0], '第二张')
+  first.byId('ilp-side-chip-0').props.onClick()
+  await new Promise(resolve => setTimeout(resolve, 10))
+  assert.equal(requests.at(-1).card.title, '第一张')
 })
 
-test('deep study submits only the generated text to a verified new binding and never touches the composer',async()=>{
-  for(const mode of ['success','mismatch','unbound','rejected']){
-    let submitted=0, touched=0, opened=0, released=0
-    const binding={sessionId:'fresh',session:{async prompt(parts,method){
-      submitted++
-      assert.equal(method,'queue')
-      assert.match(parts[0].text,new RegExp(STARTER_SAMPLE_PACK.triage[0].title.slice(0,3)))
-      return {ok:true,value:{accepted:mode!=='rejected'}}
-    }}}
-    const host={
-      conversation:{input:{requestDraftInitialization(){touched++},shell(){touched++}}},
-      sessions:{async create({workspaceId}){assert.equal(workspaceId,'ws-fallback');return 'fresh'},
-        retain(id){return{binding:mode==='unbound'?null:binding,ready:Promise.resolve(),release(){released++}}},
-        binding(){return mode==='mismatch'?{}:binding}},
-      uiWorkspace:{openWorkspace(){touched++},openSession(id){assert.equal(id,'fresh');opened++}},
+test('deep study submits only the generated text to a verified new binding and never touches the composer', async () => {
+  for (const mode of ['success', 'mismatch', 'unbound', 'rejected']) {
+    let submitted = 0, touched = 0, opened = 0, released = 0
+    const binding = {
+      sessionId: 'fresh',
+      session: {
+        async prompt(parts, method) {
+          submitted++
+          assert.equal(method, 'queue')
+          assert.match(parts[0].text, new RegExp(STARTER_SAMPLE_PACK.triage[0].title.slice(0, 3)))
+          return { ok: true, value: { accepted: mode !== 'rejected' } }
+        },
+      },
     }
-    const {mount}=await loadCompiledClient(undefined,[],host)
-    const shield=mount('conversation.chat.markdown.fence','shield',{sessionId:'A',code:JSON.stringify(STARTER_SAMPLE_PACK.triage[0])})
+    const host = {
+      conversation: { input: { requestDraftInitialization() { touched++ }, shell() { touched++ } } },
+      sessions: {
+        async create({ workspaceId }) { assert.equal(workspaceId, 'ws-fallback'); return 'fresh' },
+        retain(id) { return { binding: mode === 'unbound' ? null : binding, ready: Promise.resolve(), release() { released++ } } },
+        binding() { return mode === 'mismatch' ? {} : binding },
+      },
+      uiWorkspace: { openWorkspace() { touched++ }, openSession(id) { assert.equal(id, 'fresh'); opened++ } },
+    }
+    const { mount } = await loadCompiledClient(undefined, [], host)
+    const shield = mount('conversation.chat.markdown.fence', 'shield', { sessionId: 'A', code: JSON.stringify(STARTER_SAMPLE_PACK.triage[0]) })
     shield.byId('ilp-shield-coach-btn').props.onClick()
-    const drawer=mount('sidebar.right.pane.tab','@oxmumu3/dsh-incidental-learn/coach',{sessionId:'A'})
-    drawer.byId('ilp-drawer-peek-btn').props.onClick()
-    drawer.render()
-    drawer.byClass('ilp-btn').find(b=>b.children.includes('转去新会话深学')).props.onClick()
-    await new Promise(r=>setImmediate(r))
-    const tree=drawer.render()
-    assert.equal(submitted,['success','rejected'].includes(mode)?1:0,mode)
-    assert.equal(opened,mode==='success'?1:0,mode)
-    assert.equal(touched,0)
-    assert.equal(released,1)
-    assert.equal(findAll(tree,n=>n.props?.role==='alert').length,mode==='success'?0:1)
+    const drawer = mount('sidebar.right.pane.tab', '@oxmumu3/dsh-incidental-learn/coach', { sessionId: 'A' })
+    drawer.byId('ilp-side-deep-session-btn').props.onClick()
+    await new Promise(r => setImmediate(r))
+    const tree = drawer.render()
+    assert.equal(submitted, ['success', 'rejected'].includes(mode) ? 1 : 0, mode)
+    assert.equal(opened, mode === 'success' ? 1 : 0, mode)
+    assert.equal(touched, 0)
+    assert.equal(released, 1)
+    assert.equal(findAll(tree, n => n.props?.role === 'alert').length, mode === 'success' ? 0 : 1)
   }
+})
+
+test('coach_chat endpoint enforces security guards, 503 fallback, SSE streaming, JSON mode & tool-call refusal', async () => {
+  const sampleCard = { title: 'Flex 滚动容器', why: 'min-height: 0 允许收缩', rejected: 'absolute inset: 0 易遮挡' }
+  assert.equal(validateCoachChatPayload({ card: sampleCard, messages: [{ role: 'assistant', text: 'hi' }] }).errorStatus, 400)
+  assert.equal(validateCoachChatPayload({ card: sampleCard, messages: [{ role: 'user', text: 'hi' }] }).card.title, 'Flex 滚动容器')
+
+  // Security guards: 403 / 415 / 413 / 400
+  const r403 = await handleCoachChatRequest({
+    request: new Request('http://127.0.0.1' + COACH_CHAT_PATH, {
+      method: 'POST',
+      headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ card: sampleCard, messages: [{ role: 'user', text: 'hi' }] }),
+    }),
+    ctx: {},
+  })
+  assert.equal(r403.status, 403)
+
+  const r415 = await handleCoachChatRequest({
+    request: new Request('http://127.0.0.1' + COACH_CHAT_PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: '{}',
+    }),
+    ctx: {},
+  })
+  assert.equal(r415.status, 415)
+
+  const r413 = await handleCoachChatRequest({
+    request: new Request('http://127.0.0.1' + COACH_CHAT_PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pad: 'x'.repeat(270 * 1024) }),
+    }),
+    ctx: {},
+  })
+  assert.equal(r413.status, 413)
+
+  const r400 = await handleCoachChatRequest({
+    request: new Request('http://127.0.0.1' + COACH_CHAT_PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ card: {}, messages: [] }),
+    }),
+    ctx: {},
+  })
+  assert.equal(r400.status, 400)
+
+  // Missing host default model -> 503
+  const r503 = await handleCoachChatRequest({
+    request: new Request('http://127.0.0.1' + COACH_CHAT_PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ card: sampleCard, messages: [{ role: 'user', text: '为什么？' }] }),
+    }),
+    ctx: {},
+  })
+  assert.equal(r503.status, 503)
+  assert.equal((await r503.json()).code, 'model_unavailable')
+
+  const makeMockCtx = chunks => ({
+    get: name => {
+      if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'mock', model: 'mock-flash' }) }
+      if (name === 'llm') {
+        return {
+          prepareCall: async config => ({
+            config,
+            async *stream(input) {
+              assert.deepEqual(input.tools, [])
+              for (const c of chunks) yield c
+            },
+          }),
+        }
+      }
+      return undefined
+    },
+  })
+
+  // Buffered JSON success
+  const okJsonRes = await handleCoachChatRequest({
+    request: new Request('http://127.0.0.1' + COACH_CHAT_PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ card: sampleCard, messages: [{ role: 'user', text: '为什么？' }], stream: false }),
+    }),
+    ctx: makeMockCtx([
+      { type: 'text-delta', index: 0, text: '因为默认 ' },
+      { type: 'text-delta', index: 0, text: '`min-height: auto`' },
+      { type: 'finish', reason: { kind: 'stop' } },
+    ]),
+  })
+  assert.equal(okJsonRes.status, 200)
+  const okJson = await okJsonRes.json()
+  assert.equal(okJson.ok, true)
+  assert.equal(okJson.reply, '因为默认 `min-height: auto`')
+
+  // SSE streaming success
+  const sseRes = await handleCoachChatRequest({
+    request: new Request('http://127.0.0.1' + COACH_CHAT_PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify({ card: sampleCard, messages: [{ role: 'user', text: 'Grid 呢？' }] }),
+    }),
+    ctx: makeMockCtx([
+      { type: 'text-delta', index: 0, text: '用 minmax(0, 1fr)' },
+      { type: 'finish', reason: { kind: 'stop' } },
+    ]),
+  })
+  assert.equal(sseRes.status, 200)
+  assert.match(sseRes.headers.get('content-type') || '', /text\/event-stream/)
+  const sseBody = await sseRes.text()
+  assert.match(sseBody, /"type":"delta"/)
+  assert.match(sseBody, /"type":"done"/)
+
+  // Refuses unexpected tool-call chunks cleanly
+  const toolRes = await handleCoachChatRequest({
+    request: new Request('http://127.0.0.1' + COACH_CHAT_PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ card: sampleCard, messages: [{ role: 'user', text: 'hi' }], stream: false }),
+    }),
+    ctx: makeMockCtx([
+      { type: 'block-start', index: 0, blockType: 'tool-call' },
+    ]),
+  })
+  assert.equal(toolRes.status, 502)
+  assert.equal((await toolRes.json()).code, 'model_tool_refused')
+})
+
+test('recordSideChatGraduation promotes card to 3/4 with human evidence and reverts cleanly via undoLast', async t => {
+  const home = makeTempHome(t)
+  const store = createLedgerStore({ dshHome: home }).ensureInitialized()
+  const cand = await store.captureCandidate(
+    {
+      trackId: 'track-frontend',
+      title: 'Flex 子项 min-height: 0',
+      why: 'Flex 子项默认 min-height: auto 会阻止内部溢出滚动',
+      rejected: '用 position: absolute 脱离文档流硬占高度',
+    },
+    { auto: true, cardKey: 'ck-grad-1' },
+  )
+  assert.equal(cand.snapshot.triage.length, 1)
+
+  const grad = await store.recordSideChatGraduation({
+    candId: cand.candidate.id,
+    card: {
+      title: 'Flex 子项 min-height: 0',
+      trackId: 'track-frontend',
+      why: 'Flex 子项默认 min-height: auto 会阻止内部溢出滚动',
+      rejected: '用 position: absolute 脱离文档流硬占高度',
+    },
+    messages: [
+      { role: 'user', text: '为什么加了 overflow-y: auto 还是滚不动？' },
+      { role: 'assistant', text: '因为默认 min-height: auto' },
+    ],
+  })
+  assert.equal(grad.toTier, 3)
+  assert.equal(grad.snapshot.triage.length, 0)
+  assert.equal(grad.snapshot.items.length, 1)
+  assert.equal(grad.snapshot.items[0].masteryTier, 3)
+  assert.match(grad.evidenceSummary, /右侧深聊/)
+
+  const undone = await store.undoLast()
+  assert.equal(undone.undone, true)
+  assert.equal(undone.snapshot.items.length, 0)
+  assert.equal(undone.snapshot.triage.length, 1)
 })

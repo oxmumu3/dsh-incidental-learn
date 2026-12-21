@@ -1,12 +1,12 @@
 {
   "name": "@oxmumu3/dsh-incidental-learn",
-  "version": "0.2.7",
+  "version": "0.3.0",
   "private": false,
   "license": "MIT",
   "type": "module",
   "main": "index.js",
   "icon": "./icon.svg",
-  "description": "在日常与 Agent 协作中顺手攒经验、一本手账零搬运沉淀个人技能库的 DeepSeek Harness 插件（严选防刷屏学习卡 + 10 秒快测 + 右侧边聊边测）",
+  "description": "在日常与 Agent 协作中顺手攒经验的 DeepSeek Harness 插件：左侧 3 秒直读学习卡 + 右侧免建会话多轮深聊 + 集中工作台 10 秒快测",
   "author": "牛村木木山 <157776623+oxmumu3@users.noreply.github.com>",
   "repository": {
     "type": "git",
