@@ -619,6 +619,7 @@ async function loadCompiledClient(snapshot = { tracks: [], triage: [], items: []
       const parsedBody = options?.body ? JSON.parse(options.body) : null
       if (parsedBody) requests.push(parsedBody)
       if (customFetch) return customFetch(url, options, parsedBody)
+      if (!parsedBody && String(url).includes('/view')) return { ok: true, json: async () => ({ snapshot, workspaces }) }
       if (String(url).includes('/coach_chat')) {
         return {
           ok: true,
@@ -626,7 +627,8 @@ async function loadCompiledClient(snapshot = { tracks: [], triage: [], items: []
           json: async () => ({ ok: true, reply: '因为 Flex 默认 `min-height: auto`，必须补 `min-height: 0`。', model: 'mock-model' }),
         }
       }
-      return { ok: true, json: async () => ({ ok: true, workspace: { workspaceId: 'ws-fallback' } }) }
+      const target = parsedBody?.selection || { id: 'ws-fallback', name: 'Practice', path: '/practice', directories: ['/practice'], environmentId: null }
+      return { ok: true, json: async () => ({ ok: true, workspace: { ...target, workspaceId: target.id } }) }
     },
   })
   const mod = loaded.factory(name => (name === 'react' ? React : {}))
@@ -639,7 +641,7 @@ async function loadCompiledClient(snapshot = { tracks: [], triage: [], items: []
     effect: fn => fn(),
     sidebarRightTabs: { register: () => () => {} },
     slots: { inject: (_n, fn) => fn(), register: (opts, Comp) => { regs.push({ opts, Comp }); return () => {} }, entriesOfSlot: () => [], subscribe: () => () => {} },
-    workspaces: { list: { getSnapshot: () => ({ items: [] }), subscribe: () => () => {} } },
+    workspaces: host.workspaces || { list: { getSnapshot: () => ({ items: [] }), subscribe: () => () => {} } },
   })
   const expand = n => {
     if (!n || typeof n !== 'object') return n
@@ -686,13 +688,14 @@ function findAll(n, predicate, found = []) {
 }
 
 test('compiled client welcomes with one primary CTA and opens the selected workspace', async () => {
-  const { mount, opened, requests } = await loadCompiledClient(undefined, [{ id: 'ws-test', name: 'Test' }])
+  const row = { id: 'ws-test', name: 'Test', path: '/test', directories: ['/test'], environmentId: null }
+  const { mount, opened, requests } = await loadCompiledClient(undefined, [row])
   const main = mount('main', 'incidental-learn')
   const startChat = main.byId('ilp-start-chat-cta')
   startChat.props.onClick()
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(opened, ['ws-test'])
-  assert.deepEqual(requests, [])
+  assert.deepEqual(requests, [{ action: 'ensure_practice_workspace', selection: row }])
   assert.deepEqual(main.byClass('solid'), [startChat])
   assert.equal(findAll(main.byClass('ilp-header-acts')[0], n => n.type === 'button').length, 0)
   assert.equal(main.byId('ilp-toggle-guide-btn'), undefined)
@@ -718,7 +721,7 @@ test('compiled client welcomes with one primary CTA and opens the selected works
   freshMain.byId('ilp-start-chat-cta').props.onClick()
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(freshClient.opened, ['ws-fallback'])
-  assert.deepEqual(freshClient.requests, [{ action: 'ensure_practice_workspace' }])
+  assert.deepEqual(freshClient.requests, [{ action: 'ensure_practice_workspace', selection: null }])
 })
 
 test('populated ledger pins the priority row and keeps quick drill blind until answer or peek', async () => {
@@ -898,6 +901,10 @@ test('deep study submits only the generated text to a verified new binding and n
       },
     }
     const host = {
+      workspaces: { list: { getSnapshot: () => ({ phase: 'ready', items: [
+        { workspaceId: 'wrong', title: 'Practice', path: '/other', sessionIds: ['B'] },
+        { workspaceId: 'ws-fallback', title: 'Practice', path: '/practice', sessionIds: ['A'] },
+      ] }) } },
       conversation: { input: { requestDraftInitialization() { touched++ }, shell() { touched++ } } },
       sessions: {
         async create({ workspaceId }) { assert.equal(workspaceId, 'ws-fallback'); return 'fresh' },
@@ -906,13 +913,15 @@ test('deep study submits only the generated text to a verified new binding and n
       },
       uiWorkspace: { openWorkspace() { touched++ }, openSession(id) { assert.equal(id, 'fresh'); opened++ } },
     }
-    const { mount } = await loadCompiledClient(undefined, [], host)
+    const practice = { id: 'ws-fallback', path: '/practice', environmentId: null, directories: ['/practice'], directoryRevision: 'fixture' }
+    const { mount, requests } = await loadCompiledClient(undefined, [practice], host)
     const shield = mount('conversation.chat.markdown.fence', 'shield', { sessionId: 'A', code: JSON.stringify(STARTER_SAMPLE_PACK.triage[0]) })
     shield.byId('ilp-shield-coach-btn').props.onClick()
     const drawer = mount('sidebar.right.pane.tab', '@oxmumu3/dsh-incidental-learn/coach', { sessionId: 'A' })
     drawer.byId('ilp-side-deep-session-btn').props.onClick()
     await new Promise(r => setImmediate(r))
     const tree = drawer.render()
+    assert.equal(requests[0]?.selection?.directoryRevision, 'fixture')
     assert.equal(submitted, ['success', 'rejected'].includes(mode) ? 1 : 0, mode)
     assert.equal(opened, mode === 'success' ? 1 : 0, mode)
     assert.equal(touched, 0)
@@ -1085,4 +1094,499 @@ test('recordSideChatGraduation promotes card to 3/4 with human evidence and reve
   assert.equal(undone.undone, true)
   assert.equal(undone.snapshot.items.length, 0)
   assert.equal(undone.snapshot.triage.length, 1)
+})
+
+const frozen = Date.parse('2026-12-20T11:00:00Z')
+const left = { id: 'reused', title: '缓存失效', why: '更新后撤销旧索引', rejected: '盲目复用', probe: '如何替换旧索引？' }
+const right = { ...left, why: '签名变化后释放旧资源', probe: '如何释放旧资源？' }
+const turns = [{ role: 'user', text: left.probe }, { role: 'assistant', text: left.why }]
+const flush = () => new Promise(resolve => setImmediate(resolve))
+
+async function isolation(t, options = {}) {
+  t.mock.timers.enable({ apis: ['Date'], now: frozen })
+  const home = makeTempHome(t)
+  const reload = () => createLedgerStore({ dshHome: home }).ensureInitialized()
+  const store = reload()
+  const snapshot = () => reload().getSnapshot().snapshot
+  const client = async () => {
+    const ui = await loadCompiledClient(snapshot(), [], {}, async (url, init, body) => {
+      const request = new Request('http://127.0.0.1' + url, init)
+      if (url === COACH_CHAT_PATH) {
+        if (options.broken) return new Response('data: {"type":"delta","text":"partial"}\n\n',
+          { headers: { 'Content-Type': 'text/event-stream' } })
+        return handleCoachChatRequest({ request, ctx: {
+          get(name) {
+            if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'mock', model: 'mock' }) }
+            if (name === 'llm') return { prepareCall: async config => ({ config, async *stream() {
+              yield { type: 'text-delta', index: 0, text: body.card.why }
+              if (!options.interrupted) yield { type: 'finish', reason: { kind: 'stop' } }
+            } }) }
+          },
+        } })
+      }
+      if (body) return handleActionRequest({ request, store, ctx: {} })
+      return handleViewRequest({ request, store, ctx: {} })
+    })
+    const show = async (sessionId, card) => {
+      const view = ui.mount('conversation.chat.markdown.fence', 'shield', { sessionId, code: JSON.stringify(card) })
+      view.runMountEffects()
+      await flush()
+      view.render()
+      return view
+    }
+    const talk = async (view, sessionId) => {
+      view.byId('ilp-shield-coach-btn').props.onClick()
+      const drawer = ui.mount('sidebar.right.pane.tab', '@oxmumu3/dsh-incidental-learn/coach', { sessionId })
+      assert.equal(drawer.byId('ilp-side-graduate-btn'), undefined)
+      await click(drawer, 'ilp-side-chip-0')
+      return drawer
+    }
+    return { ...ui, show, talk }
+  }
+  return { client, snapshot, store, reload }
+}
+
+async function click(view, id) {
+  const button = view.byId(id)
+  assert.ok(button, id)
+  button.props.onClick()
+  await flush()
+  view.render()
+}
+
+test('scope: ignore A, reopen and show B with the same generated title and id', async t => {
+  const f = await isolation(t)
+  const ui = await f.client()
+  const a = await ui.show('a', left)
+  await click(a, 'ilp-shield-dismiss-btn')
+  const fresh = await f.client()
+  const ignored = await fresh.show('a', left)
+  const b = await fresh.show('b', right)
+  const rows = f.snapshot().triage
+  t.diagnostic(JSON.stringify({ aHidden: !!ignored.byId('ilp-shield-restore-btn'), bVisible: !!b.byId('ilp-shield-card'), unread: rows.map(x => x.why) }))
+  assert.ok(ignored.byId('ilp-shield-restore-btn'))
+  assert.ok(b.byId('ilp-shield-card'))
+  assert.deepEqual(rows.map(x => x.why), [right.why])
+  await click(ignored, 'ilp-shield-restore-btn')
+  await click(ignored, 'ilp-shield-dismiss-btn')
+  assert.deepEqual(f.snapshot().triage.map(x => x.why), [right.why])
+})
+
+test('scope: capture, save and graduate two same-title cards independently through the client', async t => {
+  const f = await isolation(t)
+  const ui = await f.client()
+  const a = await ui.show('a', left)
+  const b = await ui.show('b', right)
+  const rows = f.snapshot().triage
+  t.diagnostic(JSON.stringify({ unread: rows.length, distinctIds: new Set(rows.map(row => row.id)).size }))
+  assert.equal(rows.length, 2)
+  assert.notEqual(rows[0].id, rows[1].id)
+  await click(a, 'ilp-shield-capture-btn')
+  b.render()
+  assert.deepEqual(f.snapshot().triage.map(x => x.why), [right.why])
+  const drawer = await ui.talk(b, 'b')
+  await click(drawer, 'ilp-side-graduate-btn')
+  const { items, triage } = f.snapshot()
+  assert.equal(triage.length, 0)
+  assert.deepEqual(items.map(x => [x.why, x.masteryTier]), [[right.why, 3], [left.why, 1]])
+  assert.notEqual(items[0].id, items[1].id)
+  assert.ok(items[0].evidenceSummary.includes(right.probe))
+  assert.ok(!items[1].evidenceSummary)
+  const fresh = await f.client()
+  await fresh.show('a', left)
+  await fresh.show('b', right)
+  assert.equal(f.snapshot().triage.length, 0)
+})
+
+test('scope: stale drawer cannot promote a card ignored from the workbench', async t => {
+  const f = await isolation(t)
+  const ui = await f.client()
+  const a = await ui.show('a', left)
+  const drawer = await ui.talk(a, 'a')
+  await f.store.triageDecision({ id: f.snapshot().triage[0].id, decision: 'skip' })
+  const prior = f.snapshot()
+  await click(drawer, 'ilp-side-graduate-btn')
+  t.diagnostic(JSON.stringify({ receipt: !!drawer.byId('ilp-side-receipt'), mastered: f.snapshot().stats.masteredItems }))
+  assert.equal(f.snapshot().items.length, 0)
+  assert.equal(f.snapshot().version, prior.version)
+  assert.ok(!drawer.byId('ilp-side-receipt'))
+  assert.ok(drawer.byId('ilp-side-error'))
+})
+
+test('scope: undo in A cannot pop a later save in B', async t => {
+  const f = await isolation(t)
+  const ui = await f.client()
+  const drawer = await ui.talk(await ui.show('a', left), 'a')
+  await click(drawer, 'ilp-side-graduate-btn')
+  assert.ok(drawer.byId('ilp-side-receipt'))
+  await f.store.saveExplicitItem({ title: '另一条记录', why: '先写临时文件再替换' })
+  const next = f.snapshot()
+  await click(drawer, 'ilp-side-undo-btn')
+  t.diagnostic(JSON.stringify({ preservedB: f.snapshot().items.some(x => x.title === '另一条记录'), receipt: !!drawer.byId('ilp-side-receipt') }))
+  assert.deepEqual(f.snapshot(), next)
+  assert.ok(drawer.byId('ilp-side-receipt'))
+  assert.ok(drawer.byId('ilp-side-error'))
+})
+
+test('scope: stale drawer undo cannot roll back a later silent capture or dismissal', async t => {
+  const f = await isolation(t)
+  const ui = await f.client()
+  const drawer = await ui.talk(await ui.show('a', left), 'a')
+  await click(drawer, 'ilp-side-graduate-btn')
+  const b = await ui.show('b', { ...right, id: 'other', title: '独立话题' })
+  await click(b, 'ilp-shield-dismiss-btn')
+  const prior = f.snapshot()
+  assert.equal(prior.dismissedCardKeys.length, 1)
+  await click(drawer, 'ilp-side-undo-btn')
+  t.diagnostic(JSON.stringify({ dismissedAfterUndo: f.snapshot().dismissedCardKeys.length }))
+  assert.deepEqual(f.snapshot().dismissedCardKeys, prior.dismissedCardKeys)
+  assert.equal(f.snapshot().version, prior.version)
+})
+
+for (const failure of ['broken', 'interrupted']) {
+  test('scope: ' + failure + ' stream does not unlock graduation and a completed retry counts once', async t => {
+    const settings = { [failure]: true }
+    const f = await isolation(t, settings)
+    const ui = await f.client()
+    const a = await ui.show('a', left)
+    assert.equal(ui.requests.filter(r => r.messages).length, 0)
+    const drawer = await ui.talk(a, 'a')
+    t.diagnostic(JSON.stringify({ graduate: !!drawer.byId('ilp-side-graduate-btn'), retry: !!drawer.byId('ilp-side-retry-btn') }))
+    assert.ok(!drawer.byId('ilp-side-graduate-btn'))
+    assert.ok(drawer.byId('ilp-side-retry-btn'))
+    settings[failure] = false
+    await click(drawer, 'ilp-side-retry-btn')
+    await click(drawer, 'ilp-side-graduate-btn')
+    assert.equal(f.snapshot().stats.masteredItems, 1)
+    assert.match(f.snapshot().items[0].evidenceSummary, /追问 1 轮/)
+    await click(drawer, 'ilp-side-undo-btn')
+    assert.equal(f.snapshot().items.length, 0)
+    assert.equal(f.snapshot().triage.length, 1)
+  })
+}
+
+test('scope: graduation route cannot invent an answered question from empty or interrupted turns', async t => {
+  const f = await isolation(t)
+  const results = []
+  for (const messages of [[], turns.slice(0, 1), turns.slice(1), [...turns, turns[0]]]) {
+    const res = await handleActionRequest({ store: f.store, ctx: {}, request: new Request('http://127.0.0.1/api/incidental_learn/action', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'record_side_chat_graduation', card: left, messages }),
+    }) })
+    results.push(res.status)
+  }
+  t.diagnostic(JSON.stringify({ statuses: results, mastered: f.snapshot().stats.masteredItems }))
+  assert.deepEqual(results, [400, 400, 400, 400])
+  assert.equal(f.snapshot().items.length, 0)
+})
+
+test('scope: a lower tier cannot replace the evidence for 4/4', async t => {
+  const f = await isolation(t)
+  const proof = '已独立完成换场景验证'
+  const { item } = await f.store.recordCheckpoint({ title: left.title, toTier: 4, evidenceSummary: proof })
+  await f.store.recordSideChatGraduation({ itemId: item.id, card: left, messages: turns })
+  const result = f.snapshot().items[0]
+  t.diagnostic(JSON.stringify({ tier: result.masteryTier, retained: result.evidenceSummary === proof }))
+  assert.equal(result.masteryTier, 4)
+  assert.equal(result.evidenceSummary, proof)
+  await f.store.recordMicroDrill({ itemId: item.id, card: left, toTier: 2 })
+  assert.equal(f.snapshot().items[0].evidenceSummary, proof)
+})
+
+test('scope: delayed duplicate graduation after reload adds no undo and no second evidence', async t => {
+  const f = await isolation(t)
+  const payload = { card: { ...left, id: '', cardKey: 'scope-a' }, messages: turns }
+  const first = await f.store.recordSideChatGraduation(payload)
+  const again = await f.reload().recordSideChatGraduation(payload)
+  t.diagnostic(JSON.stringify({ sameVersion: first.snapshot.version === again.snapshot.version, unchanged: again.unchanged === true }))
+  assert.equal(again.snapshot.version, first.snapshot.version)
+  assert.equal(again.unchanged, true)
+  const result = await f.reload().undoLast({ expectedVersion: first.snapshot.version })
+  assert.equal(result.snapshot.items.length, 0)
+})
+
+test('scope: a replacement ledger with identical mtime keeps its dismissal on the next write', async t => {
+  const f = await isolation(t)
+  const file = f.store.ledgerFile
+  await f.store.captureCandidate(left, { auto: true, cardKey: 'scope-a' })
+  fs.utimesSync(file, frozen / 1000, frozen / 1000)
+  const loaded = f.reload()
+  await f.store.dismissCard({ cardKey: 'scope-a', title: left.title })
+  fs.utimesSync(file, frozen / 1000, frozen / 1000)
+  await loaded.saveExplicitItem({ title: '另一张卡', why: '独立记录' })
+  const snap = f.snapshot()
+  t.diagnostic(JSON.stringify({ dismissed: snap.dismissedCardKeys.length, unread: snap.triage.length }))
+  assert.deepEqual(snap.dismissedCardKeys, ['scope-a'])
+  assert.equal(snap.triage.length, 0)
+})
+
+test('scope: ambiguous checkpoint or empty proof must never mark a topic mastered', async t => {
+  const f = await isolation(t)
+  const a = await f.store.captureCandidate(left, { auto: true, cardKey: 'scope-a' })
+  await f.store.captureCandidate(right, { auto: true, cardKey: 'scope-b' })
+  const record = { title: left.title, toTier: 4, evidenceSummary: '独立迁移后验证' }
+  await assert.rejects(f.store.recordCheckpoint(record), /同名/)
+  await assert.rejects(f.store.recordCheckpoint({ ...record, itemId: a.candidate.id, evidenceSummary: '  ' }), /证据/)
+  assert.equal(f.snapshot().stats.masteredItems, 0)
+  await f.store.recordCheckpoint({ ...record, itemId: a.candidate.id })
+  const after = f.snapshot()
+  assert.deepEqual(after.triage.map(row => row.cardKey), ['scope-b'])
+  assert.equal(after.items[0].cardKey, 'scope-a')
+  assert.equal(after.items[0].evidenceSummary, record.evidenceSummary)
+})
+
+test('scope: a legacy dismissal stays quiet on upgrade without a new ledger version', async t => {
+  const f = await isolation(t)
+  // Hash used by v0.3.0 for the legacy generated id "reused".
+  await f.store.dismissCard({ cardKey: 'card-fgarv4', title: left.title })
+  const prior = f.snapshot()
+  const ui = await f.client()
+  const original = await ui.show('a', left)
+  assert.ok(original.byId('ilp-shield-restore-btn'))
+  assert.equal(f.snapshot().version, prior.version)
+  assert.equal(f.snapshot().triage.length, 0)
+  assert.equal(ui.requests.length, 0)
+})
+
+test('scope: the client preserves a low-value veto without blocking an explicit save', async t => {
+  const f = await isolation(t)
+  const ui = await f.client()
+  const a = await ui.show('routine', { title: '例行整理', why: '顺手纠正格式', lowValue: true })
+  const seen = f.snapshot()
+  t.diagnostic(JSON.stringify({ unread: seen.triage.length, saved: seen.items.length }))
+  assert.equal(seen.triage.length, 0)
+  assert.equal(seen.items.length, 0)
+  assert.equal(ui.requests.filter(r => r.messages).length, 0)
+  await click(a, 'ilp-shield-capture-btn')
+  assert.equal(f.snapshot().items[0].masteryTier, 1)
+})
+
+test('scope: same-title batch promotion, later quiz and explicit checkpoint keep distinct identities', async t => {
+  const f = await isolation(t)
+  const a = await f.store.captureCandidate(left, { auto: true, cardKey: 'scope-a' })
+  await f.store.captureCandidate(right, { auto: true, cardKey: 'scope-b' })
+  const batch = await f.store.triageBatch({ mode: 'accept_all' })
+  t.diagnostic(JSON.stringify({ promoted: batch.affected }))
+  assert.equal(batch.affected, 2)
+  const saved = f.snapshot().items
+  assert.equal(new Set(saved.map(it => it.cardKey)).size, 2)
+  await f.store.undoLast()
+  const { item } = await f.store.recordMicroDrill({ candId: a.candidate.id, card: a.candidate, toTier: 2 })
+  assert.deepEqual(f.snapshot().triage.map(x => x.cardKey), ['scope-b'])
+  await f.store.dismissCard({ cardKey: 'scope-a', title: left.title })
+  await f.store.recordCheckpoint({ itemId: item.id, title: item.title, toTier: 4, evidenceSummary: '在另一个场景独立完成' })
+  assert.equal(f.snapshot().items[0].masteryTier, 4)
+  assert.deepEqual(f.snapshot().triage.map(x => x.cardKey), ['scope-b'])
+})
+
+test('scope: a legacy unread row does not absorb a new decision with different content', async t => {
+  const f = await isolation(t)
+  await f.store.captureCandidate(left, { auto: true, cardKey: 'card-fgarv4' })
+  const ui = await f.client()
+  await ui.show('a', left)
+  const b = await ui.show('b', right)
+  t.diagnostic(JSON.stringify({ unreadAfterUpgrade: f.snapshot().triage.length }))
+  assert.deepEqual(f.snapshot().triage.map(x => x.why), [right.why, left.why])
+  await click(b, 'ilp-shield-capture-btn')
+  assert.deepEqual(f.snapshot().triage.map(x => x.why), [left.why])
+  assert.deepEqual(f.snapshot().items.map(x => x.why), [right.why])
+})
+
+function receiptFixture(t) {
+  const store = createLedgerStore({ dshHome: makeTempHome(t) }).ensureInitialized()
+  const tools = Object.fromEntries(createLearnTools({ store }).map(tool => [tool.name, tool.execute]))
+  return { store, tools, snapshot: () => store.getSnapshot().snapshot }
+}
+
+test('host: declared title and reason are mandatory before saving a card', async t => {
+  const { tools, snapshot } = receiptFixture(t)
+  const start = snapshot().version
+  for (const args of [{ title: '缺字段' }, { title: '无理由', why: '  ' }, { title: 2, why: '原因' }]) {
+    await assert.rejects(tools.learn_save(args))
+  }
+  assert.equal(snapshot().version, start)
+})
+
+test('host: an unsupported triage choice cannot promote a pending card', async t => {
+  const { store, tools, snapshot } = receiptFixture(t)
+  const { candidate } = await store.captureCandidate(left, { auto: true, cardKey: 'lesson-test' })
+  await assert.rejects(tools.learn_triage({ mode: 'ignore', id: candidate.id }))
+  assert.equal(snapshot().triage[0].id, candidate.id)
+  assert.equal(snapshot().items.length, 0)
+})
+
+test('host: missing, zero or invalid checkpoint grades never become perfect scores', async t => {
+  const { tools, snapshot } = receiptFixture(t)
+  const start = snapshot().version
+  for (const toTier of [0, 5, undefined, null, '3', 2.5, -1, true]) {
+    await assert.rejects(tools.learn_checkpoint({ title: '无效等级', evidenceSummary: '答题记录', toTier }))
+  }
+  assert.equal(snapshot().version, start)
+})
+
+test('host: result status alone does not prove a successful save', async () => {
+  const { mount, requests } = await loadCompiledClient()
+  for (const block of [{ isError: true }, { isError: false, meta: { stopped: true } }, { isError: false }, undefined]) {
+    const row = mount('tool.call.toolview', 'learn_save', { phase: 'result', block })
+    assert.doesNotMatch(JSON.stringify(row.render()), /已明存|已存入/)
+    assert.equal(row.byClass('ok').length, 0)
+  }
+  assert.deepEqual(requests, [])
+})
+
+test('host: tool receipts distinguish nonexistent, empty and changed triage results', async t => {
+  const { tools } = receiptFixture(t)
+  const { mount, requests } = await loadCompiledClient()
+  for (const args of [{ mode: 'skip', id: 'missing' }, { mode: 'accept_all' }]) {
+    const { meta } = await tools.learn_triage(args)
+    const row = mount('tool.call.toolview', 'learn_triage', { phase: 'result', block: { isError: false, meta } })
+    assert.doesNotMatch(JSON.stringify(row.render()), /手账列表已更新/)
+    assert.equal(row.byClass('ok').length, 0)
+  }
+  assert.deepEqual(requests, [])
+})
+
+test('host: a lower grade preserves the prior evidence without claiming a new write', async t => {
+  const { tools, snapshot } = receiptFixture(t)
+  const { mount, requests } = await loadCompiledClient()
+  const first = await tools.learn_checkpoint({ title: '换场景', evidenceSummary: '第一次的证据', toTier: 4 })
+  const stored = snapshot().version
+  const { text, meta } = await tools.learn_checkpoint({ title: '换场景', itemId: first.meta.learnReceipt.itemId, evidenceSummary: '第二次的证据', toTier: 2 })
+  assert.equal(snapshot().version, stored)
+  assert.equal(snapshot().items[0].evidenceSummary, '第一次的证据')
+  assert.match(text, /保留/)
+  const row = mount('tool.call.toolview', 'learn_checkpoint', { phase: 'result', block: { isError: false, meta } })
+  assert.match(JSON.stringify(row.render()), /保留/)
+  assert.deepEqual(requests, [])
+})
+
+test('host: real successful save still has a positive receipt and no ledger fetch', async t => {
+  const { tools } = receiptFixture(t)
+  const { mount, requests } = await loadCompiledClient()
+  const { meta } = await tools.learn_save({ title: '保存测试', why: '只核对当前回执' })
+  const row = mount('tool.call.toolview', 'learn_save', { phase: 'result', block: { isError: false, meta } })
+  assert.equal(row.byClass('ok').length, 1)
+  assert.deepEqual(requests, [])
+})
+
+test('host: stale and empty triage operations do not advance the ledger or invalidate undo', async t => {
+  const { tools, snapshot } = receiptFixture(t)
+  await tools.learn_save({ title: '保留撤销', why: '未命中不应污染版本' })
+  const start = snapshot().version
+  await tools.learn_triage({ mode: 'skip', id: 'already-gone' })
+  await tools.learn_triage({ mode: 'accept_all' })
+  assert.equal(snapshot().version, start)
+})
+
+test('host: the input reminder counts pending study, not all saved cards', async () => {
+  const { mount } = await loadCompiledClient({ stats: { digestCount: 1, totalItems: 2 } })
+  const pill = mount('conversation.input.right', undefined)
+  assert.match(JSON.stringify(pill.render()), /待学 1 张/)
+})
+
+// Same visible title, unchanged id, changed directories. Use the shipped bundle
+// and both HTTP handlers with local fixture directories. No model calls.
+for (const change of ['unchanged', 'before', 'ready', 'session', 'cwd', 'starter', 'draft', 'none', 'missing', 'redirect', 'replace', 'secondary', 'write']) {
+  test('practice target stays bound / ' + change, async t => {
+    const home = makeTempHome(t)
+    const store = createLedgerStore({ dshHome: home }).ensureInitialized()
+    const a = path.join(home, 'one', 'app'), b = path.join(home, 'two', 'app')
+    fs.mkdirSync(a, { recursive: true })
+    fs.mkdirSync(b, { recursive: true })
+    let dirs = [b, a, home]
+    const other = { id: 'w1', title: '同名', path: a, sessionIds: [] }
+    const ws = { id: 'w2', title: '同名', defaultEnvironmentId: 'summer', sessionIds: ['fresh'],
+      getSessionHeaders: () => [{ id: 'fresh', cwd: change === 'cwd' ? a : b }] }
+    const ctx = { workspaceRegistry: {
+      list: () => [other, ws],
+      environments: {
+        require: id => ({ id, resources: dirs.map(path => ({ kind: 'dir', path })) }),
+        mainDirectory: () => dirs[0],
+      },
+    } }
+    const read = () => handleViewRequest({ ctx, store, request: new Request('http://localhost/view') })
+    const { workspaces, snapshot } = await (await read()).json()
+    const calls = []
+    const binding = { sessionId: 'fresh', session: { prompt() {
+      calls.push('prompt')
+      return { ok: true, value: { accepted: true } }
+    } } }
+    const host = {
+      sessions: {
+        async create({ workspaceId }) { calls.push('create ' + workspaceId); return 'fresh' },
+        retain() {
+          return { binding, ready: Promise.resolve().then(() => {
+            if (change === 'ready') dirs = [b, home, a]
+            if (change === 'session') { ws.sessionIds = []; other.sessionIds.push('fresh') }
+          }), release() { calls.push('release') } }
+        },
+        binding: () => binding,
+      },
+      uiWorkspace: {
+        openWorkspace(id, cb) {
+          calls.push('workspace ' + id)
+          if (change === 'draft') dirs = [b, a]
+          cb('fresh')
+        },
+        openSession(id) { calls.push('open ' + id) },
+      },
+      conversation: { input: { requestDraftInitialization(_, opts) { calls.push('draft ' + opts.whenDraftExists) } } },
+    }
+    const { mount } = await loadCompiledClient(snapshot, workspaces, host, (url, opts) =>
+      opts.method === 'POST' ? handleActionRequest({ ctx, store, request: new Request('http://localhost/action', opts) }) : read())
+    const main = mount('main', 'incidental-learn')
+    const select = main.byId('ilp-direct-ws-select')
+    if (change !== 'none') select.props.onChange({ target: { value: 'w2' } })
+    main.render()
+    if (change === 'before') dirs = [b, home, a]
+    if (['missing', 'redirect', 'replace', 'secondary'].includes(change)) {
+      const dir = change === 'secondary' ? a : b
+      fs.renameSync(dir, dir + '.old')
+      if (change === 'redirect') fs.symlinkSync(a, b, 'dir')
+      if (change === 'replace' || change === 'secondary') fs.mkdirSync(dir)
+    }
+    if (change === 'write') fs.writeFileSync(path.join(b, 'example'), 'changed')
+    if (change === 'draft' || change === 'starter') main.byId('ilp-start-chat-cta').props.onClick()
+    else main.byId('ilp-direct-study').props.onSubmit()
+    await new Promise(resolve => setImmediate(resolve))
+    main.render()
+    assert.deepEqual(calls, {
+      unchanged: ['create w2', 'prompt', 'open fresh', 'release'],
+      write: ['create w2', 'prompt', 'open fresh', 'release'],
+      missing: [], redirect: [], replace: [], secondary: [],
+      starter: ['workspace w2', 'draft preserve'],
+      before: [], none: [], ready: ['create w2', 'release'], session: ['create w2', 'release'], cwd: ['create w2', 'release'], draft: ['workspace w2'],
+    }[change])
+    if (change === 'unchanged') {
+      const option = select.children.find(n => n.props.value === 'w2')
+      assert.ok(option.children.join('').includes('同名'))
+      assert.ok(option.children.join('').includes(b))
+      assert.ok(option.children.join('').includes(a))
+    }
+    if (!calls.length) assert.equal(store.getSnapshot().snapshot.version, snapshot.version)
+  })
+}
+
+test('practice creation never adopts an unrelated project on failure', async t => {
+  const home = makeTempHome(t)
+  const store = createLedgerStore({ dshHome: home }).ensureInitialized()
+  const rows = []
+  let creates = 0
+  const registry = {
+    list: () => rows,
+    create: async () => {
+      creates++
+      rows.push({ id: 'other', path: home, title: '练习工作区' })
+      throw new Error('concurrent')
+    },
+  }
+  const ensure = () => handleActionRequest({
+    ctx: { workspaceRegistry: registry }, store,
+    request: new Request('http://localhost/action', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'ensure_practice_workspace', selection: null }) }),
+  })
+  assert.equal((await ensure()).status, 400)
+  assert.equal(creates, 1)
+  assert.equal((await ensure()).status, 400)
+  assert.equal(creates, 1)
 })

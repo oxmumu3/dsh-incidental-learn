@@ -293,6 +293,21 @@ function cleanText(value, maxLen = 1000) {
   return trimmed.length > maxLen ? trimmed.slice(0, maxLen) : trimmed
 }
 
+// v0.3.0 kept one id/title hash across sessions. Keep explicit dismissals
+// quiet. A surviving row can disambiguate new content sharing that old key.
+function sameShieldContent(a, b) {
+  return ['title', 'why', 'rejected', 'probe'].every(field => cleanText(a?.[field]) === cleanText(b?.[field]))
+}
+
+function usesLegacyCardKey(state, key, card) {
+  if (!key || !state) return false
+  if (state.dismissedCardKeys?.includes(key)) return true
+  if (!state.autoCapturedKeys?.includes(key)) return false
+  const rows = [...(state.triage || []), ...(state.items || [])].filter(row =>
+    row.cardKey === key || (!row.cardKey && row.title === card.title))
+  return rows.length === 0 || rows.some(row => sameShieldContent(row, card))
+}
+
 function tryParseJsonObject(raw) {
   if (!raw || typeof raw !== 'string') return null
   const text = raw.trim()
@@ -379,6 +394,7 @@ function parseShieldFence(code) {
     const finalTitle = title || why.slice(0, 42) || '本轮关键工程取舍'
     return {
       id: cleanText(json.id, 80) || '',
+      lowValue: json.lowValue === true,
       title: finalTitle,
       why: why || '已基于当前项目边界做出取舍。',
       rejected: rejected || '已排除高维护成本或脆弱实现方案。',
@@ -1092,6 +1108,7 @@ function createClientLedgerBridge() {
 
   function setSnapshot(next, nextWorkspaces) {
     if (!next) return
+    if (typeof versionSeen === 'number' && next.version < versionSeen) return
     snapshot = next
     if (Array.isArray(nextWorkspaces)) workspaces = nextWorkspaces
     versionSeen = next.version
@@ -1318,7 +1335,7 @@ function streamCoachChat(options) {
               buffer = ''
             }
             var replyText = (finalReply || accumulated).trim()
-            if (!finished && !replyText) {
+            if (!finished || !replyText) {
               throw new Error('回复流提前中断，请重试。')
             }
             return { reply: replyText, model: finalModel }
@@ -1335,7 +1352,7 @@ function streamCoachChat(options) {
     }
 
     return res.json().then(function (data) {
-      if (!data || data.ok === false || typeof data.reply !== 'string') {
+      if (!data || data.ok === false || typeof data.reply !== 'string' || !data.reply.trim()) {
         var err = new Error((data && data.error) || '模型回复格式异常，请重试。')
         if (data && data.code) err.code = data.code
         throw err
@@ -1396,16 +1413,44 @@ function epistemicTag(h, epistemic) {
   return h('span', { className: 'ilp-tag ' + tone }, info.label)
 }
 
-function hashCardKey(parsed, fallbackSeed) {
-  var base = (parsed && (parsed.id || parsed.title)) || fallbackSeed || 'shield-card'
+function hashCardKey(parsed, sessionId) {
+  // Keep the old key for looking up decisions made before session scoping.
+  var base = sessionId
+    ? JSON.stringify([sessionId, parsed.id, parsed.title, parsed.trackId, parsed.why, parsed.rejected, parsed.probe])
+    : (parsed.id || parsed.title || 'shield-card')
+  var second = 1
   var hVal = 0
   for (var i = 0; i < base.length; i += 1) {
     hVal = ((hVal << 5) - hVal + base.charCodeAt(i)) | 0
+    second = (Math.imul(second, 16777619) ^ base.charCodeAt(i)) >>> 0
   }
+  if (sessionId) return 'card2-' + (hVal >>> 0).toString(36) + '-' + second.toString(36)
   return 'card-' + Math.abs(hVal).toString(36)
 }
 
-async function openDeepLearnSession(ctx, item, preferredWorkspaceId) {
+function samePracticeTarget(a, b) {
+  return a && b && a.id === b.id && a.path === b.path && a.environmentId === b.environmentId &&
+    a.directoryRevision === b.directoryRevision && Array.isArray(a.directories) && a.directories.length && JSON.stringify(a.directories) === JSON.stringify(b.directories)
+}
+
+function practiceLabel(ws) {
+  return ws.name + ' · ' + (ws.directories && ws.directories.length ? ws.directories.join(' → ') : '目录不可用')
+}
+
+async function confirmPracticeWorkspace(selection, sessionId) {
+  // null means the user saw an empty list. Never silently use a newly added project.
+  if (selection === undefined) throw new Error('请先在工作台选择练习目录。')
+  try {
+    var res = await postLearnAction('ensure_practice_workspace', { selection: selection, sessionId: sessionId })
+    var ws = res && res.workspace
+    if (ws && ws.id && ws.workspaceId === ws.id && samePracticeTarget(selection || ws, ws)) return ws
+  } catch (_e) {}
+  var err = new Error('无法确认练习目录，请在工作台重新选择。')
+  err.practiceChanged = true
+  throw err
+}
+
+async function openDeepLearnSession(ctx, item, selection, sourceSessionId) {
   var prompt = (item && typeof item.promptOverride === 'string')
     ? item.promptOverride
     : buildDeepLearnStarterPrompt(item)
@@ -1416,14 +1461,13 @@ async function openDeepLearnSession(ctx, item, preferredWorkspaceId) {
       typeof sessions.binding !== 'function' || !ui || typeof ui.openSession !== 'function') {
     throw new Error('暂时无法打开独立学习会话，没有发送。')
   }
-  var res = preferredWorkspaceId ? null : await postLearnAction('ensure_practice_workspace', {})
-  var workspaceId = preferredWorkspaceId || (res && res.workspace && res.workspace.workspaceId)
-  if (!workspaceId) throw new Error('学习工作区尚未就绪，没有发送。')
-  var id = await sessions.create({ workspaceId: workspaceId, agentPreset: 'standard' })
+  var target = await confirmPracticeWorkspace(selection, sourceSessionId)
+  var id = await sessions.create({ workspaceId: target.id, agentPreset: 'standard' })
   if (typeof id !== 'string' || !id) throw new Error('未确认新会话，没有发送。')
   var ref = sessions.retain(id, { source: 'controllerOperation', facets: { conversation: true } })
   try {
     await ref.ready
+    await confirmPracticeWorkspace(target, id)
     var binding = ref.binding
     if (!binding || binding.sessionId !== id || sessions.binding(id) !== binding ||
         !binding.session || typeof binding.session.prompt !== 'function') {
@@ -1703,34 +1747,27 @@ function makeSprintDialog(React) {
   }
 }
 
-function openStarterChatSession(ctx, preferredWorkspaceId) {
+async function openStarterChatSession(ctx, selection) {
   var layout = getHostService(ctx, 'layout')
-  if (layout && typeof layout.selectPanel === 'function') {
-    try { layout.selectPanel(null) } catch (_e) {}
-  }
   var uiWorkspace = getHostService(ctx, 'uiWorkspace')
   var sessions = getHostService(ctx, 'sessions')
   var conv = getHostService(ctx, 'conversation') || getHostService(ctx, 'conversations')
   var starterPrompt = '帮我检查一下当前项目的结构与改动方案，如果遇到值得留心的反直觉踩坑或架构设计取舍，干完顺手附一张顺带学习卡。'
-  var workspaceId = preferredWorkspaceId
-    ? Promise.resolve(preferredWorkspaceId)
-    : postLearnAction('ensure_practice_workspace', {}).then(function (res) {
-        return (res && res.workspace && res.workspace.workspaceId) || undefined
-      }).catch(function () { return undefined })
-  return workspaceId.then(function (wsId) {
-    if (uiWorkspace && typeof uiWorkspace.openWorkspace === 'function' && wsId) {
-      uiWorkspace.openWorkspace(wsId, function (sessionId) {
-        var binding = (sessions && typeof sessions.binding === 'function' && sessionId) ? sessions.binding(sessionId) : null
-        if (binding && conv && conv.input && typeof conv.input.requestDraftInitialization === 'function') {
-          conv.input.requestDraftInitialization(binding, { prompt: starterPrompt, whenDraftExists: 'preserve' })
-        }
-      })
-      return
+  var target = await confirmPracticeWorkspace(selection)
+  if (uiWorkspace && typeof uiWorkspace.openWorkspace === 'function') {
+    var id
+    await uiWorkspace.openWorkspace(target.id, function (sessionId) { id = sessionId })
+    if (id && sessions && typeof sessions.binding === 'function' && conv && conv.input &&
+        typeof conv.input.requestDraftInitialization === 'function') {
+      await confirmPracticeWorkspace(target, id)
+      var binding = sessions.binding(id)
+      if (!binding || binding.sessionId !== id) throw new Error('会话已变化，没有写入草稿。')
+      conv.input.requestDraftInitialization(binding, { prompt: starterPrompt, whenDraftExists: 'preserve' })
     }
-    if (uiWorkspace && typeof uiWorkspace.startSession === 'function') {
-      uiWorkspace.startSession(wsId, { prompt: starterPrompt, whenDraftExists: 'preserve' })
-    }
-  })
+  } else if (uiWorkspace && typeof uiWorkspace.startSession === 'function' && target.environmentId === null) {
+    uiWorkspace.startSession(target.id, { prompt: starterPrompt, whenDraftExists: 'preserve' })
+  } else throw new Error('暂时无法打开练习会话。')
+  if (layout && typeof layout.selectPanel === 'function') layout.selectPanel(null)
 }
 
 function makeVisualGuideComponent(React) {
@@ -1967,9 +2004,9 @@ function makeWorkbenchComponent(React, ctx, bridge) {
     var directTopic = directTopicTuple[0]
     var setDirectTopic = directTopicTuple[1]
 
-    var selectedWsTuple = React.useState('')
-    var selectedWsId = selectedWsTuple[0]
-    var setSelectedWsId = selectedWsTuple[1]
+    var selectedWsTuple = React.useState(undefined)
+    var selected = selectedWsTuple[0]
+    var setSelected = selectedWsTuple[1]
 
     var startingDirectTuple = React.useState(false)
     var startingDirect = startingDirectTuple[0]
@@ -2067,7 +2104,33 @@ function makeWorkbenchComponent(React, ctx, bridge) {
     }
 
     var workspaces = Array.isArray(bridgeState.workspaces) ? bridgeState.workspaces : []
-    var effectiveWsId = selectedWsId || (workspaces[0] && workspaces[0].id) || undefined
+    // Retain the exact row the user saw, even when the list is refreshed.
+    var effectiveWs = selected
+      ? workspaces.find(function (ws) { return samePracticeTarget(selected, ws) })
+      : (!workspaces.length ? null : (selected === undefined && workspaces.length === 1 ? workspaces[0] : undefined))
+    React.useEffect(function () {
+      if (selected === undefined && effectiveWs) setSelected(effectiveWs)
+    }, [selected, effectiveWs])
+    function practiceError(err) {
+      if (err.practiceChanged) {
+        setSelected(null)
+        bridge.refresh(true).catch(function () {})
+      }
+      return err.message
+    }
+    function startPractice(action, payload, fallback) {
+      return confirmPracticeWorkspace(effectiveWs).then(function (target) {
+        if (effectiveWs === null) bridge.setSnapshot(bridge.getState().snapshot, [target])
+        return bridge.runAction(action, payload).then(function (res) {
+          return openDeepLearnSession(ctx, (res && res.item) || fallback, target).catch(function (err) {
+            if (action !== 'save_explicit' || !res || !res.item || !res.item.id) throw err
+            var notice = new Error('学习卡已保存。' + ((err && err.message) || '请检查会话记录。'))
+            notice.practiceChanged = err && err.practiceChanged
+            throw notice
+          })
+        })
+      })
+    }
 
     var DIRECT_TOPICS = [
       '复盘刚才改过的关键取舍',
@@ -2081,7 +2144,7 @@ function makeWorkbenchComponent(React, ctx, bridge) {
       if (startingDirect) return
       var topicTitle = directTopic.trim() || '结合当前工作区最近一次关键改动，挑一个核心取舍带我专心闯关'
       setStartingDirect(true)
-      bridge.runAction('save_explicit', {
+      startPractice('save_explicit', {
         payload: {
           title: topicTitle,
           trackId: inferTrackIdFromTopic(topicTitle),
@@ -2089,30 +2152,25 @@ function makeWorkbenchComponent(React, ctx, bridge) {
           epistemic: 'explicit',
           why: '',
         },
-      }).then(function (res) {
-        var item = (res && res.item) || { title: topicTitle }
-        return openDeepLearnSession(ctx, item, effectiveWsId).then(function () { setDirectTopic(function (now) { return now === directTopic ? '' : now }) })
-      }).then(function () {
+      }, { title: topicTitle }).then(function () {
+        setDirectTopic(function (now) { return now === directTopic ? '' : now })
         setStartingDirect(false)
       }).catch(function (err) {
         setStartingDirect(false)
-        showToast('开启专心学习失败：' + err.message, false)
+        showToast('开启专心学习失败：' + practiceError(err), false)
       })
     }
 
     function handleDrillRow(row) {
       if (!row) return
       if (row.kind === 'unread') {
-        bridge.runAction('triage_item', { id: row.id, decision: 'accept' }).then(function (res) {
-          var item = (res && res.item) || row.raw
-          return openDeepLearnSession(ctx, item, effectiveWsId)
-        }).catch(function (err) {
-          showToast('开启专心学习失败：' + err.message, false)
+        startPractice('triage_item', { id: row.id, decision: 'accept' }, row.raw).catch(function (err) {
+          showToast('开启专心学习失败：' + practiceError(err), false)
         })
         return
       }
-      openDeepLearnSession(ctx, row.raw, effectiveWsId).catch(function (err) {
-        showToast('打开闯关会话失败：' + err.message, false)
+      openDeepLearnSession(ctx, row.raw, effectiveWs).catch(function (err) {
+        showToast('打开闯关会话失败：' + practiceError(err), false)
       })
     }
 
@@ -2527,13 +2585,17 @@ function makeWorkbenchComponent(React, ctx, bridge) {
               className: 'ilp-ws-pill',
               'data-testid': 'ilp-direct-ws-select',
               'aria-label': '选择学习关联的工作区',
-              value: effectiveWsId || '',
+              value: effectiveWs && effectiveWs.id || '',
+              title: effectiveWs ? practiceLabel(effectiveWs) : undefined,
               disabled: workspaces.length === 0,
-              onChange: function (e) { setSelectedWsId(e.target.value) },
+              onChange: function (e) {
+                var id = e.target.value
+                setSelected(workspaces.find(function (ws) { return ws.id === id }) || null)
+              },
             },
-              workspaces.length === 0 ? h('option', { value: '' }, '练习工作区') : null,
+              !effectiveWs ? h('option', { value: '', disabled: true }, workspaces.length ? '选择练习目录' : '练习工作区') : null,
               workspaces.map(function (ws) {
-                return h('option', { key: ws.id, value: ws.id }, ws.name || ws.id)
+                return h('option', { key: ws.id, value: ws.id, disabled: !ws.directories || !ws.directories.length }, practiceLabel(ws))
               }),
             ),
             h('button', {
@@ -2632,8 +2694,8 @@ function makeWorkbenchComponent(React, ctx, bridge) {
                   h(VisualGuide, {
                     isEmpty: true,
                     onStartChat: function () {
-                      openStarterChatSession(ctx, effectiveWsId).catch(function (err) {
-                        showToast('打开会话失败：' + err.message, false)
+                      openStarterChatSession(ctx, effectiveWs).catch(function (err) {
+                        showToast('打开会话失败：' + practiceError(err), false)
                       })
                     },
                     onLoadSamples: handleLoadSamples,
@@ -2642,8 +2704,8 @@ function makeWorkbenchComponent(React, ctx, bridge) {
               : h(VisualGuide, {
                   isEmpty: false,
                   onStartChat: function () {
-                    openStarterChatSession(ctx, effectiveWsId).catch(function (err) {
-                      showToast('打开会话失败：' + err.message, false)
+                    openStarterChatSession(ctx, effectiveWs).catch(function (err) {
+                      showToast('打开会话失败：' + practiceError(err), false)
                     })
                   },
                   onClose: function () { setGuideOpen(false) },
@@ -2769,8 +2831,8 @@ function makeWorkbenchComponent(React, ctx, bridge) {
         onClose: function () { setSprintOpen(false) },
         onStartSprint: function (picked) {
           var promptText = buildSprintStarterPrompt(picked)
-          openDeepLearnSession(ctx, { promptOverride: promptText }, effectiveWsId).catch(function (err) {
-            showToast('开启连续闯关失败：' + err.message, false)
+          openDeepLearnSession(ctx, { promptOverride: promptText }, effectiveWs).catch(function (err) {
+            showToast('开启连续闯关失败：' + practiceError(err), false)
           })
         },
       }),
@@ -2819,17 +2881,9 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
     var bridgeState = snapTuple[0]
     var setBridgeState = snapTuple[1]
 
-    var expandedOverrideTuple = React.useState(false)
-    var expandedOverride = expandedOverrideTuple[0]
-    var setExpandedOverride = expandedOverrideTuple[1]
-
     var openAfterRestoreTuple = React.useState(false)
     var openAfterRestore = openAfterRestoreTuple[0]
     var setOpenAfterRestore = openAfterRestoreTuple[1]
-
-    var savedLocalTuple = React.useState(false)
-    var savedLocal = savedLocalTuple[0]
-    var setSavedLocal = savedLocalTuple[1]
 
     var feedbackTuple = React.useState(null)
     var feedback = feedbackTuple[0]
@@ -2843,13 +2897,17 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
     var snap = bridgeState.snapshot || null
     var dismissedList = (snap && snap.dismissedCardKeys) || []
     var autoCapturedList = (snap && snap.autoCapturedKeys) || []
-    var isDismissed = !!(parsed && !expandedOverride && dismissedList.indexOf(cardKey) >= 0)
+    var legacyKey = parsed ? hashCardKey(parsed, '') : ''
+    // Old dismissals have no session information. Do not silently reopen them.
+    if (usesLegacyCardKey(snap, legacyKey, parsed)) cardKey = legacyKey
+    var isDismissed = !!(parsed && dismissedList.includes(cardKey))
     var explicitInSnap = Boolean(
       parsed && snap && Array.isArray(snap.items) && snap.items.some(function (it) {
-        return it && it.title === parsed.title && it.epistemic === 'explicit'
+        return it && (it.cardKey ? it.cardKey === cardKey : sameShieldContent(it, parsed)) && it.epistemic === 'explicit'
       }),
     )
-    var isCaptured = Boolean(savedLocal || explicitInSnap)
+    var isCaptured = explicitInSnap
+    var isPending = snap && Array.isArray(snap.triage) && snap.triage.some(function (it) { return it.cardKey === cardKey })
 
     React.useEffect(function () {
       ensureStyleInjected()
@@ -2868,14 +2926,14 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
       bridge.runAction('capture_candidate', {
         auto: true,
         cardKey: cardKey,
-        payload: parsed,
+        payload: Object.assign({}, parsed, { legacyCardKey: legacyKey }),
       }).catch(function () {
         AUTO_CAPTURED_KEYS.delete(cardKey)
       })
     }, [isStreaming, cardKey, isDismissed])
 
     React.useEffect(function () {
-      if (openAfterRestore && !isDismissed && detailsRef && detailsRef.current) {
+      if (openAfterRestore === cardKey && !isDismissed && detailsRef && detailsRef.current) {
         detailsRef.current.open = true
         setOpenAfterRestore(false)
       }
@@ -2884,7 +2942,7 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
     var psHeader = h('div', { className: 'ilp-ps-head' },
       h('span', { className: 'ilp-ps-label' }, '附 · 顺带补充'),
       h('span', { className: 'ilp-ps-line', 'aria-hidden': 'true' }),
-      h('span', { className: 'ilp-ps-archive' }, '已直接落进手账顶部，忙时不用管'),
+      h('span', { className: 'ilp-ps-archive' }, isDismissed ? '已收起' : isCaptured ? '已存进手账' : isPending ? '已放进手账未看' : '按需展开'),
     )
 
     if (isStreaming) {
@@ -2905,15 +2963,15 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
       return h('div', { className: 'ilp-fence is-shield' },
         psHeader,
         h('div', { className: 'ilp-dismissed-strip' },
-          h('span', { className: 'ilp-strip-topic' }, '已学会收起：' + parsed.title),
+          h('span', { className: 'ilp-strip-topic' }, '已收起 · ' + parsed.title),
           h('button', {
             type: 'button',
             className: 'ilp-quiet-btn is-ghost',
             'data-testid': 'ilp-shield-restore-btn',
             onClick: function () {
-              setExpandedOverride(true)
-              setOpenAfterRestore(true)
-              bridge.runAction('dismiss_card', { cardKey: cardKey, title: parsed.title, restore: true }).catch(function () {})
+              bridge.runAction('dismiss_card', { cardKey: cardKey, title: parsed.title, restore: true }).then(function () {
+                setOpenAfterRestore(cardKey)
+              }).catch(function () {})
             },
           }, '重新展开'),
         ),
@@ -2921,7 +2979,7 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
     }
 
     function handleOpenCoach() {
-      var entry = coachStore.setPayload(props && props.sessionId, cardKey, parsed)
+      var entry = coachStore.setPayload(props && props.sessionId, cardKey, Object.assign({}, parsed, { cardKey: cardKey }))
       var sr = getHostService(ctx, 'sidebarRight')
       if (sr && typeof sr.openTab === 'function') {
         sr.openTab(COACH_TAB_KIND, {
@@ -2939,9 +2997,8 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
     function handleSaveDirect() {
       AUTO_CAPTURED_KEYS.add(cardKey)
       bridge.runAction('save_explicit', {
-        payload: Object.assign({}, parsed, { epistemic: 'explicit' }),
+        payload: Object.assign({}, parsed, { cardKey: cardKey, epistemic: 'explicit' }),
       }).then(function (res) {
-        setSavedLocal(true)
         if (res && res.created === false) {
           setFeedback('已在技能手账中')
         } else {
@@ -2953,7 +3010,6 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
     }
 
     function handleDismiss() {
-      setExpandedOverride(false)
       setOpenAfterRestore(false)
       AUTO_CAPTURED_KEYS.add(cardKey)
       bridge.runAction('dismiss_card', { cardKey: cardKey, title: parsed.title, restore: false }).catch(function () {})
@@ -3012,7 +3068,7 @@ function makeShieldFenceComponent(React, ctx, bridge, coachStore) {
               className: 'ilp-quiet-btn is-ghost',
               'data-testid': 'ilp-shield-dismiss-btn',
               onClick: handleDismiss,
-            }, '已掌握，收起'),
+            }, '收起这张卡'),
             feedback ? h('span', { className: 'ilp-card-receipt', 'data-testid': 'ilp-shield-feedback' }, feedback) : null,
           ),
         ),
@@ -3269,7 +3325,7 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
       )
     }
 
-    return h(SideCoachChat, { key: payload.entryId, entryId: payload.entryId, card: card, tabInfo: tabInfo })
+    return h(SideCoachChat, { key: payload.entryId, entryId: payload.entryId, card: card, sessionId: sessionId, tabInfo: tabInfo })
   }
 
   function SideCoachChat(props) {
@@ -3334,11 +3390,31 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
       }
     }
 
+    // The drawer belongs to the source session, never to the first project.
+    var list = getHostService(ctx, 'workspaces')
+    var current = list && list.list && list.list.getSnapshot && list.list.getSnapshot()
+    var owners = current && current.items && current.items.filter(function (ws) {
+      return Array.isArray(ws.sessionIds) && ws.sessionIds.includes(props.sessionId)
+    })
+    var owner = owners && owners.length === 1 && owners[0]
+    function sourceWorkspace() {
+      if (!owner) return undefined
+      return bridge.getState().workspaces.find(function (ws) {
+        return ws.id === owner.workspaceId && ws.path === owner.path && ws.environmentId === (owner.defaultEnvironmentId || null)
+      })
+    }
+    var drawerWs = sourceWorkspace()
+    async function openFromSource() {
+      // A drawer can open before the workspace list has loaded.
+      if (owner && !drawerWs && !bridge.getState().snapshot) await bridge.refresh(true)
+      if (mountedRef.current) await openDeepLearnSession(ctx, card, drawerWs || sourceWorkspace(), props.sessionId)
+    }
+
     function handleOpenNewSession() {
       if (opening) return
       setOpening(true)
       setOpenError('')
-      openDeepLearnSession(ctx, card).catch(function (err) {
+      openFromSource().catch(function (err) {
         if (mountedRef.current) setOpenError((err && err.message) || '暂时无法打开学习会话。')
       }).finally(function () {
         if (mountedRef.current) setOpening(false)
@@ -3411,16 +3487,18 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
     }
 
     function handleGraduate() {
-      if (graduating || streaming || messages.length === 0) return
+      if (graduating || graduated || streaming || !hasCompletedTurn) return
       setGraduating(true)
       setChatError('')
       bridge.runAction('record_side_chat_graduation', {
-        itemId: card.id || undefined,
+        itemId: card.cardKey ? undefined : card.id || undefined,
         card: card,
         messages: messages,
       }).then(function (res) {
         if (!mountedRef.current) return
         var nextReceipt = {
+          version: res && res.snapshot && res.snapshot.version,
+          unchanged: Boolean(res && res.unchanged),
           fromTier: (res && res.fromTier) || 1,
           toTier: (res && res.toTier) || 3,
           evidenceSummary: (res && res.evidenceSummary) || '已在右侧深聊厘清核心取舍与避坑边界。',
@@ -3436,8 +3514,10 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
     }
 
     function handleUndoGraduation() {
-      bridge.runAction('undo_last', {}).then(function () {
+      if (!receipt || !Number.isInteger(receipt.version)) return
+      bridge.runAction('undo_last', { expectedVersion: receipt.version }).then(function (res) {
         if (!mountedRef.current) return
+        if (!res || !res.undone) throw new Error('手账没有可撤回的记录。')
         setGraduated(false)
         setReceipt(null)
         coachStore.setChatState(entryId, { messages: messages, graduated: false, receipt: null })
@@ -3544,6 +3624,7 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
             h('button', {
               type: 'button',
               className: 'ilp-btn ghost xs',
+              title: drawerWs ? practiceLabel(drawerWs) : undefined,
               onClick: handleOpenNewSession,
             }, '转去新会话实操'),
           ),
@@ -3551,8 +3632,8 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
 
         (graduated && receipt) ? h('div', { className: 'ilp-side-receipt', 'data-testid': 'ilp-side-receipt', 'aria-live': 'polite' },
           h('div', { className: 'ilp-side-receipt-head' },
-            h('span', { className: 'ilp-tag ok' }, '已沉淀过关证据'),
-            makeMasteryMeter(h, receipt.toTier, receipt.fromTier + '/4 -> ' + receipt.toTier + '/4 能复述'),
+            h('span', { className: 'ilp-tag ok' }, receipt.unchanged ? '保留原有过关证据' : '已沉淀过关证据'),
+            makeMasteryMeter(h, receipt.toTier, receipt.unchanged ? MASTERY_LABELS[receipt.toTier] : receipt.fromTier + '/4 -> ' + receipt.toTier + '/4 能复述'),
           ),
           h('p', { className: 'ilp-side-receipt-text' }, receipt.evidenceSummary),
           h('div', { className: 'ilp-card-acts' },
@@ -3562,7 +3643,7 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
               'data-testid': 'ilp-side-open-wb-btn',
               onClick: handleOpenWorkbench,
             }, '去手账查看'),
-            h('button', {
+            receipt.unchanged ? null : h('button', {
               type: 'button',
               className: 'ilp-btn ghost xs',
               'data-testid': 'ilp-side-undo-btn',
@@ -3586,6 +3667,7 @@ function makeCoachDrawerComponent(React, ctx, bridge, coachStore) {
             className: 'ilp-btn ghost xs',
             'data-testid': 'ilp-side-deep-session-btn',
             disabled: opening,
+            title: drawerWs ? practiceLabel(drawerWs) : undefined,
             onClick: handleOpenNewSession,
           }, opening ? '正在打开…' : '转去新会话实操'),
         ),
@@ -3661,18 +3743,43 @@ function makeComposerPillComponent(React, ctx, bridge) {
           layout.selectPanel(PANEL_KEY)
         }
       },
-    }, '顺带学习 · 已存 ' + count + ' 张')
+    }, '顺带学习 · 待学 ' + count + ' 张')
   }
 }
 
 // 6. Compact 1-line tool receipts (`tool.call.toolview`)
-function makeToolViewReceipt(React, labelByPhase) {
+function makeToolViewReceipt(React, toolName, labelByPhase) {
   return function LearnToolViewReceipt(props) {
     var h = React.createElement
-    var phase = (props && props.phase) || 'result'
-    var text = labelByPhase[phase] || labelByPhase.result
+    var phase = props && props.phase
+    var block = props && props.block
+    var receipt = block && block.meta && block.meta.learnReceipt
+    var text = '结果未确认，请在手账核对'
+    var success = false
+    // The host settles both errors and successes as result. Use the recorded
+    // receipt only; rendering history must never trigger an extra ledger read.
+    if (phase === 'preparing' || phase === 'start') {
+      text = labelByPhase[phase]
+    } else if (phase === 'result' && block) {
+      if (block.isError || block.error) {
+        text = '操作失败，请检查输入后重试'
+      } else if (block.meta && block.meta.stopped) {
+        text = '操作已停止，请在手账核对'
+      } else if (block.isError === false && receipt && toolName === 'learn_' + receipt.kind) {
+        if (receipt.kind === 'triage') {
+          if (receipt.found === false) text = '未找到这张卡，手账未更新'
+          else if (receipt.affected === 0) text = '没有需要整理的卡片'
+          else success = receipt.found === true || receipt.affected > 0
+        } else if (receipt.unchanged) {
+          text = '已保留原有等级和证据'
+        } else {
+          success = Boolean(receipt.itemId)
+        }
+        if (success) text = labelByPhase.result
+      }
+    }
     return h('div', { className: 'ilp-tool' },
-      h('span', { className: 'ilp-tag ok' }, '顺带私教'),
+      h('span', { className: success ? 'ilp-tag ok' : 'ilp-tag' }, '顺带私教'),
       h('span', null, text),
     )
   }
@@ -3766,7 +3873,7 @@ exports.apply = function apply(ctx) {
 
     // 5. Register Tool Call Receipts (`tool.call.toolview`)
     var toolSpecs = [
-      ['learn_save', { preparing: '准备保存盲区…', start: '正在记入顺带私教…', result: '已明存进顺带私教手账' }],
+      ['learn_save', { preparing: '准备保存盲区…', start: '正在记入顺带私教…', result: '已存入顺带私教手账' }],
       ['learn_checkpoint', { preparing: '准备归档过关证据…', start: '正在记录过关掌握度…', result: '过关证据与掌握度已写入账本' }],
       ['learn_triage', { preparing: '准备整理手账未看…', start: '正在处理未看条目…', result: '手账列表已更新' }],
     ]
@@ -3774,7 +3881,7 @@ exports.apply = function apply(ctx) {
       var offTool = ctx.slots.inject('tool.call.toolview', function () {
         return ctx.slots.register(
           { name: 'tool.call.toolview', key: pair[0] },
-          makeToolViewReceipt(React, pair[1]),
+          makeToolViewReceipt(React, pair[0], pair[1]),
         )
       })
       if (typeof offTool === 'function') cleanups.push(offTool)

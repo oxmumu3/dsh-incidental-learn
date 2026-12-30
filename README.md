@@ -35,7 +35,7 @@ https://github.com/oxmumu3/dsh-incidental-learn
 
 ### 2. 对话末尾默认折起的「顺带补充」，3 秒直读零做题摩擦
 
-系统提示词严选只在反直觉踩坑或跨项目架构/设计取舍时附上一条带「附 · 顺带补充」分隔的柔和灰单行折起条，点开直接展示「为什么这么做 / 避开的坑 / 顺手想一层」三行要点，不设选择题打断工作心流；单会话限频且拒绝低价值常规杂活，底部输入栏轻量显示 `顺带学习 · 已存 N 张`。
+系统提示词严选只在反直觉踩坑或跨项目架构/设计取舍时附上一条带「附 · 顺带补充」分隔的柔和灰单行折起条，点开直接展示「为什么这么做 / 避开的坑 / 顺手想一层」三行要点，不设选择题打断工作心流；单会话限频且拒绝低价值常规杂活，底部输入栏轻量显示 `顺带学习 · 待学 N 张`。
 
 ![对话末尾默认折起的柔和灰顺带学习卡与输入栏轻提醒](https://raw.githubusercontent.com/oxmumu3/dsh-incidental-learn/main/docs/images/02-chat-strip.png)
 
@@ -66,7 +66,7 @@ https://github.com/oxmumu3/dsh-incidental-learn
 - `sidebar.panellist` + `main` (`key: 'incidental-learn'`)：920px 单栏一本手账、顶部无框两行一体化 1 对 1 专心学习入口、三步工作原理图（0/0 空态直出、积累后可通过顶栏「工作原理图」开关）、先猜后看行内「10 秒快测」原地升级（`0/4 -> 2/4`）、超 3 条未看自动收纳条、单行状态分段与分类下拉筛选，以及两枚原生 `<dialog closedby="any">` 模态窗（经验手卡详单与连抽 3 条串学弹窗）；打开旧版本账本时自动无损升级为四类通用技能维度。
 - `conversation.chat.markdown.fence` (`shield` / `learn-quiz` / `learn-pass`)：独立于 `foldCompletedTurns`，流式阶段平稳占位，定稿后就地交互；其中 `shield` 以「附 · 顺带补充」引导线 + 默认折叠柔和灰折起条呈现，未展开也同样静默写入手账顶部（带前端 `cardKey` Set + 后端质量门禁与 8 条封顶）。
 - `sidebarRightTabs` + `sidebar.right.pane.tab` (`id: '@oxmumu3/dsh-incidental-learn/coach'`, `kind: 'incidental-learn-coach'`)：右侧「顺带学习栏」免建会话多轮流式深聊，一键记入证据升级至 `3/4 能复述`。
-- `conversation.input.right`：顶部输入栏轻提醒胶囊（`顺带学习 · 已存 N 张`）。
+- `conversation.input.right`：顶部输入栏轻提醒胶囊（`顺带学习 · 待学 N 张`）。
 - `tool.call.toolview`：`learn_save`、`learn_checkpoint`、`learn_triage` 紧凑单行执行回执。
 
 ### 2. 宿主侧能力 (`index.js` + `lib/`)

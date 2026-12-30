@@ -284,6 +284,21 @@ export function cleanText(value, maxLen = 1000) {
   return trimmed.length > maxLen ? trimmed.slice(0, maxLen) : trimmed
 }
 
+// v0.3.0 kept one id/title hash across sessions. Keep explicit dismissals
+// quiet. A surviving row can disambiguate new content sharing that old key.
+export function sameShieldContent(a, b) {
+  return ['title', 'why', 'rejected', 'probe'].every(field => cleanText(a?.[field]) === cleanText(b?.[field]))
+}
+
+export function usesLegacyCardKey(state, key, card) {
+  if (!key || !state) return false
+  if (state.dismissedCardKeys?.includes(key)) return true
+  if (!state.autoCapturedKeys?.includes(key)) return false
+  const rows = [...(state.triage || []), ...(state.items || [])].filter(row =>
+    row.cardKey === key || (!row.cardKey && row.title === card.title))
+  return rows.length === 0 || rows.some(row => sameShieldContent(row, card))
+}
+
 function tryParseJsonObject(raw) {
   if (!raw || typeof raw !== 'string') return null
   const text = raw.trim()
@@ -370,6 +385,7 @@ export function parseShieldFence(code) {
     const finalTitle = title || why.slice(0, 42) || '本轮关键工程取舍'
     return {
       id: cleanText(json.id, 80) || '',
+      lowValue: json.lowValue === true,
       title: finalTitle,
       why: why || '已基于当前项目边界做出取舍。',
       rejected: rejected || '已排除高维护成本或脆弱实现方案。',
